@@ -1,0 +1,32 @@
+[
+  {
+    "id": "s1",
+    "topic": "agent-harnesses",
+    "prompt": "¿En qué medida cambiar el harness de un agente de código mejora la tasa de éxito frente a cambiar de modelo, y qué efecto tiene en el costo en tokens?",
+    "checks": ["citas_verificadas", "sin_evidencia_presente", "perspectiva_contraria"]
+  },
+  {
+    "id": "s2",
+    "topic": "agent-memory",
+    "prompt": "¿Qué riesgos medidos introduce la memoria persistente del usuario en agentes autónomos respecto a complacencia (sycophancy) y pérdida de alcance?",
+    "checks": ["citas_verificadas", "sin_evidencia_presente", "perspectiva_contraria"]
+  },
+  {
+    "id": "s3",
+    "topic": "prompt-hierarchy",
+    "prompt": "¿Por qué los agentes de código siguen instrucciones obsoletas en CLAUDE.md o AGENTS.md cuando contradicen el código fuente real, y qué mitigaciones tienen respaldo empírico?",
+    "checks": ["citas_verificadas", "sin_evidencia_presente", "perspectiva_contraria"]
+  },
+  {
+    "id": "s4",
+    "topic": "web-extraction",
+    "prompt": "Compara Trafilatura, Crawl4AI, Lightpanda y Jina Reader para extracción web de agentes de IA en páginas modernas con JavaScript e hidratación Next.js.",
+    "checks": ["citas_verificadas", "sin_evidencia_presente", "perspectiva_contraria"]
+  },
+  {
+    "id": "s5",
+    "topic": "llm-judges",
+    "prompt": "¿Qué sesgos presentan los jueces LLM al evaluar trayectorias de agentes frente a verificaciones deterministas de estado final?",
+    "checks": ["citas_verificadas", "sin_evidencia_presente", "perspectiva_contraria"]
+  }
+]

@@ -12,6 +12,14 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      # Unit and MCP handshake tests only; nothing here calls a model or a live store.
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      # The investigar MCP is installed first so the CLI bridge test runs against the real server.
+      - run: npm ci
+        working-directory: oficios/investigar/mcp
+      - run: npm test
+        working-directory: oficios/investigar/mcp
+      # Unit and MCP handshake tests only; nothing here calls a model or the live web.
       - run: cargo test --locked
       - run: cargo build --release --locked

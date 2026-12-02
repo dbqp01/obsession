@@ -1,0 +1,46 @@
+{
+  "name": "investigar",
+  "version": "0.1.0",
+  "description": "Oficio de investigar: deep research en volumen con perspectivas contrarias, citas reabiertas por capas y verificación independiente.",
+  "experts": ["experts/carril.md"],
+  "skills": ["skills/citar/SKILL.md"],
+  "mcp_servers": {
+    "investigar": {
+      "command": "node",
+      "args": ["{package}/mcp/server.mjs"],
+      "env": {
+        "SEARCH_PROVIDER": "searxng",
+        "OBSCURA_SHA256": "f9ce0cc50444b22e68beed1c2b9721efbcfe77a872e31dfd26eddea545695b8f"
+      }
+    }
+  },
+  "oficio": {
+    "id": "investigar",
+    "prompts": {
+      "planner": "prompts/planner.md",
+      "integrar": "prompts/integrar.md",
+      "verifier": "prompts/verifier.md",
+      "judge": "prompts/judge.md"
+    },
+    "item_attrs": ["claim", "quote"],
+    "recheck": [
+      { "kind": "contains", "attr": "quote", "check_field": "text" }
+    ],
+    "verdict_schema": "verdict.schema.json",
+    "roles": {
+      "worker": "workbuddy-ai/hy4flash-free",
+      "planner": "workbuddy-ai/hy4flash-free",
+      "judge": "kiro/claude-haiku-5.5",
+      "verifier": "kiro/claude-haiku-5.5"
+    },
+    "max_rounds": 3,
+    "tasks": {
+      "search": "tasks/search.json",
+      "held_out": "tasks/held_out.json",
+      "checks": "tasks/checks.md"
+    },
+    "arms": {
+      "neutral": "prompts/neutral.md"
+    }
+  }
+}

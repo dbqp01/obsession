@@ -1,0 +1,8 @@
+# SearXNG propio para desarrollo y banco. La clave secreta va en la variable SEARXNG_SECRET, nunca aquí.
+# docker run -d --name searxng -p 127.0.0.1:8888:8080 -e SEARXNG_SECRET=<aleatoria> -v "<ruta>/oficios/investigar/searxng:/etc/searxng" searxng/searxng:2026.12.1-21ec6283b
+# Los motores que usa `search` van en la consulta (mcp/search.mjs), así que aquí basta con activar JSON.
+use_default_settings: true
+server:
+  limiter: false # solo escucha en 127.0.0.1; el límite protege instancias públicas
+search:
+  formats: [html, json]

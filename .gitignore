@@ -6,3 +6,5 @@ run-*.csv
 runs/
 eval/results/
 packages/*/mcp/node_modules/
+oficios/*/mcp/node_modules/
+oficios/*/mcp/.venv/

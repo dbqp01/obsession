@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "InvestigarVerdict",
+  "type": "object",
+  "required": ["answer", "claims", "discarded", "unsupported", "open_questions"],
+  "properties": {
+    "answer": { "type": "string", "minLength": 1 },
+    "claims": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["text", "cites"],
+        "properties": {
+          "text": { "type": "string" },
+          "cites": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+          "supports": { "type": "array", "items": { "type": "string" } },
+          "contradicts": { "type": "array", "items": { "type": "string" } },
+          "evidence_grade": { "type": "string", "enum": ["strong", "moderate", "weak", "contested"] },
+          "scope": { "type": "string" }
+        }
+      }
+    },
+    "discarded": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["hypothesis", "why"],
+        "properties": {
+          "hypothesis": { "type": "string" },
+          "why": { "type": "string" }
+        }
+      }
+    },
+    "unsupported": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["text", "reason"],
+        "properties": {
+          "text": { "type": "string" },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "open_questions": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "missing": {
+      "type": "array"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+[
+  {
+    "id": "h1",
+    "topic": "biomedical-sleep",
+    "prompt": "¿Qué evidencia clínica reciente en ensayos controlados existe sobre la restricción de sueño y la sensibilidad a la insulina en adultos sanos, incluyendo estudios sin efecto?",
+    "checks": ["citas_verificadas", "sin_evidencia_presente", "perspectiva_contraria"]
+  },
+  {
+    "id": "h2",
+    "topic": "rust-async-runtime",
+    "prompt": "¿Cuándo conviene usar Tokio multi-threaded frente a runtimes thread-per-core como Monoio o Glommio en servicios de red en Rust, y qué desventajas operativas tiene cada uno?",
+    "checks": ["citas_verificadas", "sin_evidencia_presente", "perspectiva_contraria"]
+  },
+  {
+    "id": "h3",
+    "topic": "grid-batteries",
+    "prompt": "Compara baterías de iones de sodio frente a LFP para almacenamiento estacionario en red eléctrica: costos reales, degradación térmica y límites de cadena de suministro en 2025-2026.",
+    "checks": ["citas_verificadas", "sin_evidencia_presente", "perspectiva_contraria"]
+  },
+  {
+    "id": "h4",
+    "topic": "urban-transit-fare",
+    "prompt": "¿Qué efectos medidos tuvo el transporte público gratuito en ciudades europeas sobre el uso del automóvil privado y el financiamiento municipal?",
+    "checks": ["citas_verificadas", "sin_evidencia_presente", "perspectiva_contraria"]
+  },
+  {
+    "id": "h5",
+    "topic": "education-retrieval",
+    "prompt": "¿Qué diferencias muestran los meta-análisis recientes entre práctica de recuperación (retrieval practice) y relectura o mapas conceptuales en retención a largo plazo?",
+    "checks": ["citas_verificadas", "sin_evidencia_presente", "perspectiva_contraria"]
+  }
+]

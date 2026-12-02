@@ -1,0 +1,14 @@
+{
+  "name": "obsession-investigar-mcp",
+  "private": true,
+  "type": "module",
+  "description": "MCP del oficio investigar: search (SearXNG propio o Tavily) y open por capas.",
+  "engines": { "node": ">=24" },
+  "scripts": { "test": "node --test test/*.test.mjs" },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
+    "@mozilla/readability": "0.6.0",
+    "linkedom": "0.18.15",
+    "zod": "4.6.7"
+  }
+}

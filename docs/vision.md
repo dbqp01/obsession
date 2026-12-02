@@ -36,9 +36,13 @@ La evidencia detrás de los pasos 7 a 9 está en [docs/research/storm-2026-11.md
 
 **Los trabajos.** Cada oficio que la forja debe crear es un trabajo, como los doce de Hércules: un encargo con su prueba, que no se da por cumplido hasta superarla. Es una idea abierta, no una estructura fija de doce.
 
-### Primer trabajo: el oficio de enseñar
+### El oficio de investigar
 
-Es el primer oficio que sale de la forja.
+Es la base de la forja y el cimiento de lo que viene después. No busca juntar enlaces y resumir un consenso, sino excavar en tareas atómicas, contrastar voces opuestas y recomprobar cada fuente citada. Su primera prueba real es exigente porque de ella depende que el agente pueda aprender de sus propios fallos, corregir su método y mejorar sin hacerse trampa.
+
+### El oficio de enseñar
+
+Es el trabajo que lleva ese rigor hacia el aprendizaje.
 
 1. **Mapa atómico.** Para un concepto, el oficio arma el grafo de definiciones que lo sostienen. Sin la definición no se entiende la función, y sin la función no se ve el panorama.
 2. **Diagnóstico.** Se averigua qué partes del grafo domina la persona. La medida es **el porcentaje del conocimiento mínimo que necesita para seguir descubriendo por su cuenta.**
@@ -49,9 +53,13 @@ Obsession no ve el entorno, las vivencias ni los hitos de la persona, y lo dice.
 
 En este oficio la complacencia hace doble daño, porque perjudica sobre todo a quien más necesita la corrección y esa persona no lo nota. La guía da pistas, no respuestas. El progreso se mide por transferencia a un caso nuevo, nunca por lo que la persona dice sentir.
 
-### Segundo trabajo: el oficio de comprar con evidencia
+### El oficio de comprar con evidencia
 
 Es el oficio que ya existe, hecho a mano antes de la forja. Pasarlo por la forja demuestra que la metodología también rehace un oficio existente. Decide una compra con precios recomprobados y un verificador independiente. Demuestra que el esqueleto sirve en un dominio muy distinto.
+
+### El oficio de construir
+
+Es el trabajo del que más habla el relato —casas, techos, piedras y junturas—, porque ahí es donde más se nota la suciedad de la mayoría de harnesses actuales: agentes que trabajan con información vieja, no tocan lo que producen y se pasan informes sin comprobar si la obra aguanta. La meta es destilar lo mejor que hoy existe por separado (Claude Code, Hermes, OpenCode, Muse, Kiro) en una pequeña comunidad de agentes con agilidad y compañerismo, capaz de llevar una aplicación hasta el final tocando y verificando cada pieza.
 
 ## La forma
 
@@ -59,7 +67,7 @@ Obsession vive en su propio dominio. La web es una proyección del relato: no es
 
 ## Kiroween 2026
 
-- **Categoría:** Skeleton Crew. El esqueleto es el núcleo con la forja, y las dos apps son enseñar y comprar, en carpetas separadas.
+- **Categoría:** Skeleton Crew. El esqueleto es el núcleo con la forja, y las dos apps son **investigar** y **comprar**, en carpetas separadas. Enseñar y construir quedan para después del hackathon.
 - **Tema:** "Build something wicked". La manzana prohibida y los siete pecados son el tema, sin calabazas.
 - **Cierre:** 4 de diciembre de 2026, 2:00 pm hora del Pacífico.
 - **Construcción:** toda en Kiro, desde specs, steering y hooks. Las leyes del taller se aplican también a la construcción.
