@@ -200,6 +200,8 @@ fn pillar_2_long_horizon_dag_checkpoint_resume_ira_and_compaction() {
         all_notes: vec![json!({"n": 1}), json!({"n": 2})],
         round: 1,
         pending: vec![p1, p2, p3],
+        draft: serde_json::Value::Null,
+        verdict: serde_json::Value::Null,
     };
     let ckpt_path = dir.join("checkpoint.json");
     std::fs::write(&ckpt_path, serde_json::to_string_pretty(&ckpt).unwrap()).unwrap();

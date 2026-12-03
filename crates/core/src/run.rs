@@ -59,6 +59,11 @@ pub struct RunCheckpoint {
     pub all_notes: Vec<Value>,
     pub round: usize,
     pub pending: Vec<PieceSpec>,
+    /// Last integrated draft and verdict, so a spent token cap closes with them instead of losing the run.
+    #[serde(default)]
+    pub draft: Value,
+    #[serde(default)]
+    pub verdict: Value,
 }
 
 type ToolboxFactory<'a> = dyn Fn(&PieceSpec) -> Result<ToolBox, String> + Sync + 'a;
@@ -300,6 +305,8 @@ pub fn run_oficio_with_options(
         all_notes: Vec::new(),
         round: 1,
         pending: contract.pieces.clone(),
+        draft: Value::Null,
+        verdict: Value::Null,
     };
     save_checkpoint(opts.checkpoint_dir.as_deref(), &ckpt)?;
 
@@ -635,12 +642,17 @@ fn execute_from_checkpoint(
 
     let mut completed_ids: HashSet<String> = ckpt.completed_ids.iter().cloned().collect();
     let mut seen_item_ids: HashSet<String> = ckpt.all_items.iter().map(|i| i.id.clone()).collect();
-    let mut last_draft = json!({});
-    let mut last_verdict = json!({});
+    let mut last_draft = if ckpt.draft.is_null() { json!({}) } else { ckpt.draft.clone() };
+    let mut last_verdict = if ckpt.verdict.is_null() { json!({}) } else { ckpt.verdict.clone() };
+    let has_draft = |d: &Value| d["answer"].as_str().is_some_and(|a| !a.trim().is_empty());
     let mut rounds_done = ckpt.round.saturating_sub(1);
     let max_rounds = oficio.spec.max_rounds.max(1);
 
     for round in ckpt.round..=max_rounds {
+        if usage.spent() && has_draft(&last_draft) {
+            on_event(json!({"type": "budget_spent", "round": round}));
+            break;
+        }
         rounds_done = round;
         ckpt.round = round;
         for p in &ckpt.contract.pieces {
@@ -701,13 +713,12 @@ fn execute_from_checkpoint(
             integrar_in["perfil"] = json!(p);
         }
         let before_i = usage.json();
-        last_draft = call_json(
-            backend,
-            oficio.planner_model(),
-            &integrar_prompt,
-            &integrar_in.to_string(),
-            usage,
-        )?;
+        let draft = call_json(backend, oficio.planner_model(), &integrar_prompt, &integrar_in.to_string(), usage);
+        if draft.is_err() && usage.spent() && has_draft(&last_draft) {
+            on_event(json!({"type": "budget_spent", "round": round}));
+            break;
+        }
+        let prev_draft = std::mem::replace(&mut last_draft, draft?);
         ledger.record_delta("integrar", oficio.planner_model(), &before_i, &usage.json());
         on_event(json!({
             "type": "integrar_done",
@@ -723,13 +734,16 @@ fn execute_from_checkpoint(
             "items": ckpt.all_items,
         });
         let before_v = usage.json();
-        last_verdict = call_json(
-            backend,
-            oficio.verifier_model(),
-            &verifier_prompt,
-            &verifier_in.to_string(),
-            usage,
-        )?;
+        let verdict = call_json(backend, oficio.verifier_model(), &verifier_prompt, &verifier_in.to_string(), usage);
+        if verdict.is_err() && usage.spent() && has_draft(&prev_draft) {
+            // An unverified new draft must not replace the last verified one.
+            last_draft = prev_draft;
+            on_event(json!({"type": "budget_spent", "round": round}));
+            break;
+        }
+        last_verdict = verdict?;
+        ckpt.draft = last_draft.clone();
+        ckpt.verdict = last_verdict.clone();
         ledger.record_delta("verifier", oficio.verifier_model(), &before_v, &usage.json());
         on_event(json!({
             "type": "verifier_done",
@@ -1178,6 +1192,8 @@ mod tests {
             all_notes: vec![json!({"note": "de p1"})],
             round: 1,
             pending: vec![p1, p2],
+            draft: Value::Null,
+            verdict: Value::Null,
         };
         let ckpt_path = ckpt_dir.join("checkpoint.json");
         std::fs::write(&ckpt_path, serde_json::to_string_pretty(&ckpt).unwrap()).unwrap();
@@ -1529,6 +1545,48 @@ mod tests {
             "el estado en memoria del servidor MCP debe persistir entre piezas y rondas"
         );
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn spent_cap_closes_with_checkpointed_draft_instead_of_failing() {
+        let dir = mk_oficio_dir("spent");
+        let manifest = load_package(&dir).unwrap();
+        let oficio = LoadedOficio { root: dir.clone(), spec: manifest.oficio.clone().unwrap(), manifest };
+        let p1 = PieceSpec { id: "p1".into(), brief: "falta".into(), done_when: "1".into(), depends_on: vec![], expert: String::new() };
+        let ckpt = RunCheckpoint {
+            run_id: "r".into(),
+            oficio_id: "inv".into(),
+            encargo: "e".into(),
+            contract: Contract { goal_real: "meta".into(), pieces: vec![p1.clone()], unknowns: vec![] },
+            frozen_hashes: HashMap::new(),
+            completed_ids: vec![],
+            all_items: vec![serde_json::from_value(json!({
+                "id": "i1", "source": "web", "url": "https://a.test", "quote": "q1", "status": {"state": "verified"}
+            })).unwrap()],
+            all_notes: vec![],
+            round: 3,
+            pending: vec![p1],
+            draft: json!({"answer": "ronda 2
+
+## Sin evidencia
+Nada.", "claims": []}),
+            verdict: json!({"ok": false}),
+        };
+        let backend = ScriptedBackend { calls: Mutex::new(vec![]), replies: Mutex::new(HashMap::new()) };
+        let usage = Usage::new(Some(10));
+        usage.add(&json!({"usage": {"prompt_tokens": 10, "completion_tokens": 0}}));
+        let opts = RunOptions { checkpoint_dir: None, max_worker_steps: 1, enable_mcp_workers: false, toolbox_factory: None };
+        let mut events = vec![];
+        let report = execute_from_checkpoint(
+            &backend, &oficio, ckpt, None, &|_: &Item| Check::Ok(json!({})), &opts, &usage, &Ledger::new(),
+            |e| events.push(e["type"].as_str().unwrap_or("").to_string()),
+        )
+        .unwrap();
+        assert!(report.draft["answer"].as_str().unwrap().starts_with("ronda 2"));
+        assert_eq!(report.verified.len(), 1);
+        assert!(events.contains(&"budget_spent".to_string()));
+        assert!(backend.calls.lock().unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

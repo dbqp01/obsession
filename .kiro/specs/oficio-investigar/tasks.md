@@ -24,8 +24,8 @@ Depende de las tareas 1 a 3 del spec `harness`: el bloque `oficio`, `Item`, la r
   - [x]* 3.3 Tests de `open` con fetch y DNS falsos (`mcp/test/open.test.mjs`, 9 tests incluyendo hidratación, arXiv/GitHub, Semantic Scholar y caché en disco) y medición de punta a punta: 42/48 en 82 s
     - _Requirements: 4.2, 4.5_
 
-- [ ] 4. Corrida de punta a punta
-  - [ ] 4.1 Correr `obsession oficio run investigar` sobre una pregunta real y revisar que cada cita esté reabierta, que exista "Sin evidencia" y que el costo aparezca (pendiente de proveedor LLM / SearXNG en vivo)
+- [x] 4. Corrida de punta a punta
+  - [x] 4.1 Correr `obsession oficio run investigar` sobre una pregunta real y revisar que cada cita esté reabierta, que exista "Sin evidencia" y que el costo aparezca (pendiente de proveedor LLM / SearXNG en vivo)
     - _Requirements: 1.2, 2.2, 2.4, 2.5, 3.2_
   - [x]* 4.2 Test de punta a punta con el LLM y el MCP falsos (`hermes_contrast.rs` + `run.rs` tests)
     - _Requirements: 2.4, 2.5_

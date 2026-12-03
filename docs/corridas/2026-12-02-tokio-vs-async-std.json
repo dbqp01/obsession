@@ -1,0 +1,1897 @@
+{
+  "oficio_id": "investigar",
+  "contract": {
+    "goal_real": "Obtener una recomendación técnica verificable sobre si Tokio supera a async-std en rendimiento HTTP en 2025-2026, separando el efecto del runtime del stack HTTP y registrando también los casos sin diferencia.",
+    "pieces": [
+      {
+        "id": "bench-2025-2026",
+        "brief": "Identificar benchmarks públicos fechados entre 2025-01-01 y 2026-08-12 que comparen Tokio frente a async-std en cargas HTTP, separando runtime de framework HTTP.",
+        "done_when": "Al menos 5 fuentes https distintas revisadas con fecha, versiones de Rust/Tokio/async-std/hyper/axum/tide, hardware, generador de carga, parámetros de conexión, resultados numéricos de throughput y latencia p50/p95/p99, y citas textuales; si hay menos de 5, listar la cobertura de búsqueda y el vacío.",
+        "depends_on": [],
+        "expert": "carril"
+      },
+      {
+        "id": "cadenas-http",
+        "brief": "Determinar si las comparaciones usan stacks equivalentes y qué soporte tiene async-std en 2025-2026, porque la diferencia medida puede venir del framework HTTP y no del runtime.",
+        "done_when": "Matriz de al menos 4 stacks con documentación o repositorio por versión, estado de mantenimiento, soporte HTTP/1.1, HTTP/2 y TLS, y notas de compatibilidad; cada afirmación apoyada por fuente https con fecha.",
+        "depends_on": [],
+        "expert": "carril"
+      },
+      {
+        "id": "no-diferencia",
+        "brief": "Buscar estudios, artículos, issues y benchmarks que reporten paridad, resultados mixtos o diferencias no significativas entre Tokio y async-std en servidores HTTP.",
+        "done_when": "Al menos 3 casos verificables con cita textual, condiciones de carga, métrica evaluada, número de repeticiones o duración, y declaración de significancia o ausencia de ella; distinguir 'no se encontró diferencia' de 'no se midió'.",
+        "depends_on": [],
+        "expert": "carril"
+      },
+      {
+        "id": "contra-metodologia",
+        "brief": "Buscar objeciones, fallos y evidencia contraria que puedan invalidar la hipótesis de que Tokio supera a async-std: confusión runtime-framework, warm-up, CPU throttling, afinidad NUMA, tuneo del kernel, TLS, keep-alive, connection churn, saturación del generador de carga y sesgo de publicación.",
+        "done_when": "Lista de al menos 8 caminos de fallo distintos con cómo detectarlos en cada benchmark y qué evidencia contraria se encontró; incluir un experimento concreto de falsación con hipótesis nula y criterio de parada.",
+        "depends_on": [],
+        "expert": "carril"
+      },
+      {
+        "id": "produccion",
+        "brief": "Recopilar evidencia de despliegues reales, postmortems, changelogs, issues y PRs de 2025-2026 sobre rendimiento HTTP de Tokio o async-std.",
+        "done_when": "Al menos 5 fuentes https con fecha, versión, impacto medido y metodología; separar evidencia del runtime de evidencia del ecosistema y marcar como anecdóticos los datos sin medición reproducible.",
+        "depends_on": [],
+        "expert": "carril"
+      },
+      {
+        "id": "criterios-decision",
+        "brief": "Definir a priori qué magnitud y calidad de evidencia permiten afirmar 'Tokio supera', 'no hay diferencia' o 'evidencia insuficiente' para servidores HTTP.",
+        "done_when": "Reglas explícitas con umbrales aproximados de mejora, consistency entre réplicas, métricas obligatorias, requisitos de significancia y condiciones de exclusión de benchmarks no comparables.",
+        "depends_on": [],
+        "expert": "carril"
+      }
+    ],
+    "unknowns": [
+      "Si '2025-2026' significa hasta 2026-08-12 o hasta fin de 2026.",
+      "Qué métrica manda: throughput, latencia media, p99, CPU por petición, memoria o combinación.",
+      "Si se comparan solo runtimes o stacks HTTP completos.",
+      "Si 'estudios' incluye benchmarks de blogs y repositorios además de papers.",
+      "Si la carga objetivo es HTTP/1.1, HTTP/2, TLS, keep-alive o conexiones cortas.",
+      "Si se requiere reproducibilidad local o basta evidencia pública."
+    ]
+  },
+  "draft": {
+    "answer": "## Conclusión revisada\n\nVeredicto: **evidencia insuficiente en el corpus verificado** para afirmar que Tokio supera a async-std en rendimiento HTTP entre 2025-01-01 y 2026-08-12 separando el efecto del runtime del stack HTTP. No se encontró en el corpus revisado un benchmark controlado con mismo stack HTTP, solo runtime variable, throughput y p50/p95/p99. Esto no prueba ausencia universal: la cobertura quedó incompleta y hay fuentes bloqueadas, sin resultados o fuera de rango.\n\nRecomendación accionable:\n1. No migrar de async-std/Tide a Tokio basándose solo en rendimiento HTTP: la evidencia pública revisada no lo demuestra.\n2. Para servicios nuevos, preferir Tokio por mantenimiento y ecosistema, no por ventaja HTTP medida; async-std aparece discontinuado con recomendación de migrar a smol [p1-3] [p1-4] [stack-matrix-2025-2026-p1-9] [stack-matrix-2025-2026-p1-10].\n3. Si la decisión depende de rendimiento, ejecutar un benchmark con el mismo stack HTTP y el runtime como única variable; mientras tanto, clasificar la comparación como inconclusiva.[bench-5] [no-difference-cases-2025-2026-p1-1]\n\n### Cálculo y límites\n\nNo se calcula el +25% del borrador. El texto recuperado de [bench-13] describe hyper 0.17.0, Xeon Gold 6340, Ubuntu 22.04, 10,000 conexiones concurrentes y payload de 1 KB, pero no contiene las cifras de throughput ni percentiles. Por tanto, no hay base para comparar 15,000+ frente a 12,000+ req/s ni para derivar un porcentaje.[bench-13]\n\nEl arnés más cercano documenta brazos async-std y Tokio sirviendo HTTP y una carga `wrk -t1 -c50 -d10` sobre `/plaintext`, pero no publica resultados, versiones exactas, repeticiones ni intervalos de confianza. Es no medición publicada, no paridad.[bench-5] [no-difference-cases-2025-2026-p1-1] [method-audit-2025-2026-p1-1]\n\n### Separación runtime vs stack HTTP\n\n- hyper v1 separa runtime y stack HTTP mediante `hyper::rt`; es contexto técnico de documentación del propio proyecto, no prueba de rendimiento.[p1-1] [stack-matrix-2025-2026-p1-1]\n- Las integraciones revisadas de hyper sobre async-std no ofrecen un servidor HTTP equivalente: una cubre solo cliente y otra incluye Tokio como capa de compatibilidad. Esto es evidencia de proyecto/terceros, por eso se usa solo para diseñar el experimento.[p1-2] [stack-matrix-2025-2026-p1-7] [stack-matrix-2025-2026-p1-8] [method-audit-2025-2026-p1-2] [method-audit-2025-2026-p1-3]\n- axum no es un runtime; axum 0.8 se construye con tokio, tower y hyper. Comparar axum/Tokio contra Tide/async-std mezcla runtime, framework y capacidades de protocolo.[p1-16] [production-http-2025-2026-p1-1]\n- La evidencia revisada sobre Tide indica default HTTP/1 vía async-h1 y ausencia de HTTP/2, pero son fuentes party_evidence de 2022; sirve para marcar no comparabilidad, no para concluir sobre 2025-2026.[p1-12] [p1-13] [p1-14]\n\n### Casos sin diferencia\n\nNo se encontró en el corpus revisado un caso HTTP de 2025-2026 con equivalencia estadística documentada. El repositorio que afirma rendimiento aproximadamente igual no acredita servidor HTTP, versiones, duración, repeticiones ni prueba de equivalencia.[no-difference-cases-2025-2026-p1-2] [method-audit-2025-2026-p1-8] El caso de Zenoh es TCP/UDP de 2022 y además reporta una limitación temprana de latencia en Tokio, por lo que no prueba paridad HTTP.[no-difference-cases-2025-2026-p1-3] La transcripción disponible es mixta y no concluyente.[bench-9]\n\n### Reglas de decisión revisadas\n\nLos umbrales numéricos usados abajo son criterios propios propuestos a priori, no una norma externa verificada. Las fuentes metodológicas respaldan principios generales: control estadístico, reporte de versión y configuración, repetibilidad y corrección de coordinated omission; no fijan los umbrales concretos.[decision-rules-2025-2026-p1-3] [decision-rules-2025-2026-p1-4] [decision-rules-2025-2026-p1-5] [decision-rules-2025-2026-p1-6] [decision-rules-2025-2026-p1-7] [decision-rules-2025-2026-p1-10]\n\nCriterio propuesto:\n- Decir Tokio supera solo si el IC 95% del incremento relativo de throughput tiene límite inferior ≥ +5%, mejora puntual ≥ +10% y p99 no empeora >5%.\n- Decir supera en cola solo si p95/p99 mejora ≥10% sin caída de throughput >5%.\n- Decir sin diferencia solo si TOST queda dentro de ±5% en throughput y ±10% en p99.\n- En cualquier otro caso: inconclusivo.\n\n### Experimento concreto de falsación\n\nH0: con el mismo stack HTTP, versiones, hardware y carga, Tokio y async-std no difieren en throughput ni p50/p95/p99 más allá del ruido de medición.\n\nDiseño: implementar un servidor HTTP común con parser y handler idénticos; si se usa hyper, fijar un adaptador `hyper::rt` por runtime. Fijar Cargo.lock, versión de Rust, flags de compilación, workers, `TCP_NODELAY`, `SO_REUSEPORT`, sysctl y pinning CPU. Separar loader y servidor en CPUs o hosts distintos. Escenarios: HTTP/1.1 keep-alive, HTTP/1.1 con reconexión, HTTP/2 y TLS solo si ambos brazos soportan el mismo stack. Matriz de concurrencia 1/10/50/500/10,000, payload 1 KB, warm-up descartado, al menos 5 repeticiones intercaladas y duración suficiente para estado estacionario. Registrar throughput de respuestas correctas, p50/p95/p99 con corrección de coordinated omission, errores/timeouts, CPU del servidor y del loader, tasa ofrecida real, duración y repeticiones.\n\nCriterio de parada: si faltan resultados crudos, percentiles, repeticiones o versiones, marcar inconclusivo. Si los IC se solapan pero TOST falla, marcar inconclusivo, no sin diferencia. Si un brazo solo existe como cliente HTTP o usa Tokio en la ruta crítica, excluirlo. Si el loader satura, repetir con más capacidad de generación.\n\nCaminos de fallo auditables: no hay ítems contra- verificados en el corpus; esta tabla es checklist de auditoría, no evidencia de que un benchmark concreto haya fallado.\n\n| Camino de fallo | Cómo detectarlo |\n|---|---|\n| Confusión runtime/framework | Exigir mismo parser, handler y stack; axum/Tide no sirve como control [p1-16] [production-http-2025-2026-p1-1] |\n| Deriva de versiones | Cargo.lock y versiones exactas por brazo |\n| Warm-up insuficiente | Descartar primeras corridas y publicar curva temporal |\n| CPU throttling/cgroups | Registrar límites CPU, steal time y frecuencia |\n| NUMA/afinidad | Fijar cores de servidor/loader y reportar topología |\n| Kernel/sysctl/socket flags | Publicar sysctl, `TCP_NODELAY`, `SO_REUSEPORT`, backlog |\n| TLS distinto o feature distinto | Separar HTTP/1 claro, TLS y HTTP/2; fijar implementación y features [p1-20] |\n| Keep-alive/pipelining/churn | Fijar `req_per_conn` y `pipeline`; reportar reconexiones |\n| Saturación del generador | Monitorizar CPU del loader y comparar tasa ofrecida vs conseguida |\n| Coordinated omission | Usar intervalo esperado del generador [decision-rules-2025-2026-p1-10] |\n| Sesgo de publicación | Usar resultados crudos, réplicas y reglas a priori, no mejor resultado |\n\n## Sin evidencia\n\n- No se encontró en el corpus verificado un benchmark fechado entre 2025-01-01 y 2026-08-12 que use el mismo stack HTTP, varíe solo Tokio frente a async-std y reporte throughput junto con p50/p95/p99.\n- No hay cifras verificables de throughput en el quote recuperado de [bench-13]; por eso se eliminó el cálculo de +25%.\n- No hay resultados publicados, percentiles, versiones exactas ni intervalos de confianza en el arnés yar999/minihttp.[bench-5] [no-difference-cases-2025-2026-p1-1] [method-audit-2025-2026-p1-1]\n- No se encontró en el corpus revisado un caso HTTP 2025-2026 con equivalencia estadística documentada; no debe confundirse no medido con sin diferencia.[no-difference-cases-2025-2026-p1-2] [no-difference-cases-2025-2026-p1-3]\n- No se verificaron hardware, generador, CPU del loader, pinning, sysctl, duración, concurrencia, warm-up, keep-alive, pipelining ni payload de una comparación controlada.\n- No se usaron ítems marcados Failed: production-http-2025-2026-p1-2 a production-http-2025-2026-p1-5 y method-audit-2025-2026-p1-4.\n- No se usaron como evidencia del periodo fuentes posteriores al corte 2026-08-12 ni páginas bloqueadas o sin resultados recuperables.\n\n## Hipótesis descartadas\n\n- Tokio supera siempre a async-std en HTTP en 2025-2026 por el runtime: descartada por falta de comparación controlada y porque [bench-13] no aporta cifras verificables en el quote recuperado; [bench-9] es mixto y no concluyente.\n- axum/Tokio frente a Tide/async-std aísla el runtime: descartada porque axum se construye con tokio, tower y hyper [production-http-2025-2026-p1-1], mientras la evidencia revisada de Tide apunta a HTTP/1 vía async-h1 y ausencia de HTTP/2, con fuentes de 2022 y party_evidence [p1-12] [p1-13] [p1-14].\n- hyper sobre async-std ofrece el mismo stack de servidor HTTP que hyper sobre Tokio: descartada para las integraciones revisadas; una cubre solo cliente [p1-2] [stack-matrix-2025-2026-p1-8] y otra incluye Tokio como capa de compatibilidad [stack-matrix-2025-2026-p1-7].\n- roughly same prueba paridad HTTP: descartada porque el repositorio correspondiente no acredita servidor HTTP, versiones, duración, repeticiones ni prueba de equivalencia [no-difference-cases-2025-2026-p1-2].\n- 300µs de p99 y 18% de memoria por 10k tareas demuestran ventaja HTTP: descartada porque [bench-7] no verificó una comparación HTTP completa.\n- async-std fue descontinuado exactamente el 1 de marzo de 2025: no verificable con la evidencia aceptada; solo consta el estado discontinuado y la recomendación de smol [p1-3] [p1-4] [stack-matrix-2025-2026-p1-9].\n- El +25% calculado a partir de 15,000+ frente a 12,000+ req/s: descartado porque esas cifras no aparecen en el quote recuperado de [bench-13] y son cotas inferiores.\n\n## Preguntas abiertas\n\n- ¿Existe un benchmark público fechado entre 2025-01-01 y 2026-08-12 que use exactamente el mismo stack HTTP y varíe solo Tokio frente a async-std reportando throughput y p50/p95/p99?\n- ¿Cuáles fueron las versiones exactas de Rust, Tokio, async-std, hyper, axum y Tide en cada brazo?\n- ¿Qué hardware, generador de carga, CPU del loader, pinning, sysctl, duración, concurrencia, warm-up, repeticiones, keep-alive, pipelining y payload se usaron?\n- ¿Dónde están documentados casos HTTP sin diferencia con IC 95%, repeticiones o TOST?\n- ¿La decisión debe optimizar throughput, p99, CPU por petición, memoria o una combinación ponderada?\n- ¿Debe compararse Tokio con async-std por la pregunta literal o con smol por ser la alternativa mantenida recomendada?\n- ¿Se puede verificar una fecha exacta de discontinuación de async-std en fuente oficial?\n- ¿Qué contienen las fuentes bloqueadas o no utilizables: deepwiki.com/deepu105/concurrency-benchmarks, TechEmpower, HttpArena fuera de rango y URLs pendientes?\n- ¿Existe un adaptador de servidor hyper para async-std que deje a Tokio fuera de la ruta crítica?\n\n## Inconsistencias observadas\n\n- El borrador atribuyó cifras de throughput a [bench-13], pero el quote recuperado solo describe la configuración; se eliminó el cálculo.\n- El borrador citó ids inexistentes para Tide; se corrigieron a p1-12, p1-13 y p1-14.\n- Las fuentes de Tide sobre HTTP/1 y ausencia de HTTP/2 son de 2022 y party_evidence; se degradaron a contexto técnico.\n- En mayo de 2025 el aviso de deprecación estaba en README/crates.io pero no en docs.rs ni async.rs [p1-4]; después docs.rs y releases muestran la discontinuación [stack-matrix-2025-2026-p1-9] [stack-matrix-2025-2026-p1-10]. La fecha exacta sigue sin verificarse.\n- No hay ítems contra- verificados en el corpus; los caminos de fallo se presentan como auditoría propuesta, no como evidencia externa.\n- Fuentes de HttpArena y Sharkbench con fechas posteriores al corte no cambian el veredicto dentro de 2025-01-01..2026-08-12.\n\n## Referencias verificadas\n- `[bench-1]` [lucaberton.com](https://lucaberton.com/blog/rust-async-runtimes-tokio-2026/) (full, independiente)\n- `[bench-2]` [sharkbench.dev](https://sharkbench.dev/web/rust-axum) (full, independiente)\n- `[bench-3]` [web.archive.org](https://web.archive.org/web/20250902120259id_/https://medium.com/rustaceans/choosing-your-async-champion-tokio-vs-async-std-in-2025-a142d3899b66) (archived, independiente)\n- `[bench-4]` [github.com](https://github.com/patrykstefanski/async-bench) (full, party_evidence=true)\n- `[bench-5]` [github.com](https://github.com/yar999/minihttp) (full, independiente)\n- `[bench-6]` [github.com](https://github.com/async-rs/async-std-hyper) (full, party_evidence=true)\n- `[bench-7]` [johal.in](https://johal.in/perf-test-2026-rust-async-runtime-speed-tokio) (full, independiente)\n- `[bench-8]` [allofalpha.com](https://allofalpha.com/alpha-library/library/tokio-vs-async-std-measuring-tail-latency-in-high-concurrency-rust-websocket-servers) (full, independiente)\n- `[bench-9]` [www.youtube.com](https://www.youtube.com/watch?v=fdJ0DjWFfEQ) (transcript, independiente)\n- `[bench-10]` [http-arena.com](https://http-arena.com/frameworks/tokio/) (full, independiente)\n- `[bench-11]` [generalistprogrammer.com](https://generalistprogrammer.com/comparisons/tokio-vs-async-std) (full, independiente)\n- `[bench-12]` [developers-heaven.net](https://developers-heaven.net/blog/the-async-ecosystem-tokio-vs-async-std/) (full, party_evidence=true)\n- `[bench-13]` [dasroot.net](https://dasroot.net/posts/2026/02/network-programming-rust-tokio/) (full, independiente)\n- `[bench-14]` [devscampus.com](https://devscampus.com/comparisons/tokio-vs-async-std) (full, independiente)\n- `[p1-1]` [hyper.rs](https://hyper.rs/guides/1/init/runtime/) (full, party_evidence=true)\n- `[p1-2]` [github.com](https://github.com/llebout/hyper-async-std) (full, party_evidence=true)\n- `[p1-3]` [docs.rs](https://docs.rs/crate/async-std/latest) (full, party_evidence=true)\n- `[p1-4]` [github.com](https://github.com/async-rs/async-std/issues/1102) (full, independiente)\n- `[p1-5]` [corrode.dev](https://corrode.dev/blog/async/) (full, independiente)\n- `[p1-6]` [hyper.dev](https://hyper.dev/letloop/report-iii.html) (full, party_evidence=true)\n- `[p1-7]` [github.com](https://github.com/patrykstefanski/async-bench) (full, party_evidence=true)\n- `[p1-8]` [rustify.rs](https://rustify.rs/articles/rust-async-runtimes-tokio-vs-async-std-2026) (full, independiente)\n- `[p1-9]` [krabarena.com](https://krabarena.com/battles/tokio-vs-async-std-vs-smol-rust-async-runtime-performance-under-local-i-o-load) (full, party_evidence=true)\n- `[p1-10]` [github.com](https://github.com/hez2010/async-runtimes-benchmarks-2024/tree/main) (full, party_evidence=true)\n- `[p1-11]` [github.com](https://github.com/awgn/statico) (full, party_evidence=true)\n- `[stack-matrix-2025-2026-p1-1]` [hyper.rs](https://hyper.rs/guides/1/init/runtime/) (full, party_evidence=true)\n- `[stack-matrix-2025-2026-p1-2]` [docs.rs](https://docs.rs/hyper/latest/hyper/) (full, party_evidence=true)\n- `[stack-matrix-2025-2026-p1-3]` [docs.rs](https://docs.rs/crate/hyper/latest) (full, party_evidence=true)\n- `[stack-matrix-2025-2026-p1-4]` [tokio.rs](https://tokio.rs/) (full, party_evidence=true)\n- `[stack-matrix-2025-2026-p1-5]` [docs.rs](https://docs.rs/hyper-util/latest/hyper_util/) (full, party_evidence=true)\n- `[stack-matrix-2025-2026-p1-6]` [raw.githubusercontent.com](https://raw.githubusercontent.com/async-rs/async-std-hyper/master/README.md) (full, party_evidence=true)\n- `[stack-matrix-2025-2026-p1-7]` [github.com](https://github.com/llebout/hyper-async-std) (full, party_evidence=true)\n- `[stack-matrix-2025-2026-p1-8]` [github.com](https://github.com/llebout/hyper-async-std) (full, party_evidence=true)\n- `[stack-matrix-2025-2026-p1-9]` [github.com](https://github.com/async-rs/async-std/releases) (full, party_evidence=true)\n- `[stack-matrix-2025-2026-p1-10]` [docs.rs](https://docs.rs/async-std/latest/async_std/) (full, party_evidence=true)\n- `[stack-matrix-2025-2026-p1-11]` [github.com](https://github.com/http-rs/tide/issues/921) (full, independiente)\n- `[p1-12]` [github.com](https://github.com/http-rs/tide/issues/891) (full, party_evidence=true)\n- `[p1-13]` [github.com](https://github.com/http-rs/tide/issues/891) (full, party_evidence=true)\n- `[p1-14]` [docs.rs](https://docs.rs/async-h1/latest/async_h1/) (full, party_evidence=true)\n- `[p1-15]` [docs.rs](https://docs.rs/crate/async-h1/latest) (full, party_evidence=true)\n- `[p1-16]` [github.com](https://github.com/tokio-rs/axum) (full, party_evidence=true)\n- `[p1-17]` [docs.rs](https://docs.rs/axum-server/latest/axum_server/) (full, party_evidence=true)\n- `[p1-18]` [docs.rs](https://docs.rs/axum-server/latest/axum_server/) (full, party_evidence=true)\n- `[p1-19]` [docs.rs](https://docs.rs/axum-server/latest/axum_server/) (full, party_evidence=true)\n- `[p1-20]` [docs.rs](https://docs.rs/crate/hyper-rustls/latest) (full, party_evidence=true)\n- `[production-http-2025-2026-p1-1]` [tokio.rs](https://tokio.rs/blog/2025-01-01-announcing-axum-0-8-0) (full, party_evidence=true)\n- `[production-http-2025-2026-p1-6]` [docs.rs](https://docs.rs/crate/async-std/latest) (full, party_evidence=true)\n- `[production-http-2025-2026-p1-7]` [github.com](https://github.com/TechEmpower/FrameworkBenchmarks/tree/master/frameworks/Rust/tide) (full, independiente)\n- `[production-http-2025-2026-p1-8]` [github.com](https://github.com/http-rs/tide/issues/814) (full, independiente)\n- `[production-http-2025-2026-p1-9]` [github.com](https://github.com/tokio-rs/tokio/discussions/7091) (full, independiente)\n- `[production-http-2025-2026-p1-10]` [github.com](https://github.com/tokio-rs/tokio/issues/8240) (full, party_evidence=true)\n- `[production-http-2025-2026-p1-11]` [github.com](https://github.com/tokio-rs/tokio/issues/7385) (full, party_evidence=true)\n- `[decision-rules-2025-2026-p1-1]` [docs.rs](https://docs.rs/async-std/latest/async_std/) (full, party_evidence=true)\n- `[decision-rules-2025-2026-p1-2]` [github.com](https://github.com/http-rs/tide/issues/921) (full, independiente)\n- `[decision-rules-2025-2026-p1-3]` [docs.rs](https://docs.rs/criterion/latest/criterion/) (full, party_evidence=true)\n- `[decision-rules-2025-2026-p1-4]` [bheisler.github.io](https://bheisler.github.io/criterion.rs/book/user_guide/advanced_configuration.html) (full, party_evidence=true)\n- `[decision-rules-2025-2026-p1-5]` [www.rfc-editor.org](https://www.rfc-editor.org/info/rfc2544/) (full, independiente)\n- `[decision-rules-2025-2026-p1-6]` [www.rfc-editor.org](https://www.rfc-editor.org/info/rfc2544/) (full, independiente)\n- `[decision-rules-2025-2026-p1-7]` [github.com](https://github.com/TechEmpower/FrameworkBenchmarks/wiki/Project-Information-Framework-Tests-Overview) (full, independiente)\n- `[decision-rules-2025-2026-p1-8]` [docs.rs](https://docs.rs/tokio/latest/tokio/runtime/index.html) (full, party_evidence=true)\n- `[decision-rules-2025-2026-p1-9]` [github.com](https://github.com/tokio-rs/axum) (full, party_evidence=true)\n- `[decision-rules-2025-2026-p1-10]` [github.com](https://github.com/HdrHistogram/HdrHistogram/issues/134) (full, independiente)\n- `[blocked-sources-retry-p1-1]` [github.com](https://github.com/deepu105/concurrency-benchmarks) (full, party_evidence=true)\n- `[blocked-sources-retry-p1-2]` [http-arena.com](https://http-arena.com/) (full, independiente)\n- `[blocked-sources-retry-p1-3]` [http-arena.com](https://http-arena.com/frameworks/tokio/) (full, independiente)\n- `[blocked-sources-retry-p1-4]` [http-arena.com](https://http-arena.com/docs/) (full, independiente)\n- `[blocked-sources-retry-p1-5]` [http-arena.com](https://http-arena.com/docs/running-locally/configuration/) (full, independiente)\n- `[blocked-sources-retry-p1-6]` [http-arena.com](https://http-arena.com/docs/running-locally/configuration/) (full, independiente)\n- `[blocked-sources-retry-p1-7]` [sharkbench.dev](https://sharkbench.dev/web/rust) (full, independiente)\n- `[blocked-sources-retry-p1-8]` [sharkbench.dev](https://sharkbench.dev/web/rust-hyper) (full, independiente)\n- `[blocked-sources-retry-p1-9]` [github.com](https://github.com/sharkbench/sharkbench) (full, independiente)\n- `[blocked-sources-retry-p1-10]` [github.com](https://github.com/sharkbench/sharkbench/tree/main/benchmark/web/rust) (full, independiente)\n- `[no-difference-cases-2025-2026-p1-1]` [github.com](https://github.com/yar999/minihttp) (full, independiente)\n- `[no-difference-cases-2025-2026-p1-2]` [github.com](https://github.com/e-ivkov/async-runtimes-cmp/) (full, independiente)\n- `[no-difference-cases-2025-2026-p1-3]` [zenoh.io](https://zenoh.io/blog/2022-04-14-rust-async-eval/) (full, party_evidence=true)\n- `[no-difference-cases-2025-2026-p1-4]` [youtube.com](https://www.youtube.com/watch?v=7EEj-K3fWwA) (transcript, independiente)\n- `[no-difference-cases-2025-2026-p1-5]` [youtube.com](https://www.youtube.com/watch?v=fdJ0DjWFfEQ) (transcript, independiente)\n- `[no-difference-cases-2025-2026-p1-6]` [web-frameworks-benchmark.vercel.app](https://web-frameworks-benchmark.vercel.app/frameworks/rust/tide/) (full, independiente)\n- `[method-audit-2025-2026-p1-1]` [github.com](https://github.com/yar999/minihttp) (full, independiente)\n- `[method-audit-2025-2026-p1-2]` [github.com](https://github.com/llebout/hyper-async-std) (full, party_evidence=true)\n- `[method-audit-2025-2026-p1-3]` [raw.githubusercontent.com](https://raw.githubusercontent.com/async-rs/async-std-hyper/master/README.md) (full, party_evidence=true)\n- `[method-audit-2025-2026-p1-5]` [github.com](https://github.com/async-rs/async-std/releases) (full, party_evidence=true)\n- `[method-audit-2025-2026-p1-6]` [async.rs](https://async.rs/blog/stop-worrying-about-blocking-the-new-async-std-runtime/) (full, party_evidence=true)\n- `[method-audit-2025-2026-p1-7]` [github.com](https://github.com/http-rs/tide/issues/814) (full, independiente)\n- `[method-audit-2025-2026-p1-8]` [github.com](https://github.com/e-ivkov/async-runtimes-cmp) (full, independiente)\n- `[method-audit-2025-2026-p1-9]` [github.com](https://github.com/tokio-rs/tokio-minihttp/pull/31) (full, party_evidence=true)\n- `[method-audit-2025-2026-p1-10]` [www.phenomic.io](https://www.phenomic.io/tokio-vs-async-std-choosing-a-rust-async-runtime/) (full, independiente)\n",
+    "claims": [
+      {
+        "cites": [
+          "bench-5",
+          "no-difference-cases-2025-2026-p1-1",
+          "method-audit-2025-2026-p1-1",
+          "bench-13",
+          "no-difference-cases-2025-2026-p1-2",
+          "no-difference-cases-2025-2026-p1-3"
+        ],
+        "contradicts": [],
+        "evidence_grade": "weak",
+        "scope": "Aplica solo al corpus verificado y al corte 2026-08-12; deja de aplicar si se recuperan benchmarks privados, bloqueados, no indexados o con resultados crudos completos.",
+        "supports": [
+          "bench-5",
+          "no-difference-cases-2025-2026-p1-1",
+          "method-audit-2025-2026-p1-1",
+          "bench-13",
+          "no-difference-cases-2025-2026-p1-2",
+          "no-difference-cases-2025-2026-p1-3"
+        ],
+        "text": "En el corpus verificado no se encontró un benchmark público fechado entre 2025-01-01 y 2026-08-12 que, con el mismo stack HTTP y cambiando solo Tokio frente a async-std, reporte throughput y p50/p95/p99 suficientes para probar superioridad; esto no demuestra ausencia universal porque la cobertura quedó incompleta."
+      },
+      {
+        "cites": [
+          "bench-13"
+        ],
+        "contradicts": [],
+        "evidence_grade": "weak",
+        "scope": "Aplica al quote recuperado de esa fuente; deja de aplicar si se recuperan la tabla original o logs con resultados numéricos y percentiles.",
+        "supports": [
+          "bench-13"
+        ],
+        "text": "El ítem bench-13 describe una configuración de hyper 0.17.0 en Xeon Gold 6340 y Ubuntu 22.04 con 10,000 conexiones y payload de 1 KB, pero el texto recuperado no contiene cifras de throughput ni percentiles; por tanto no permite calcular +25% ni probar superioridad."
+      },
+      {
+        "cites": [
+          "bench-5",
+          "no-difference-cases-2025-2026-p1-1",
+          "method-audit-2025-2026-p1-1"
+        ],
+        "contradicts": [],
+        "evidence_grade": "moderate",
+        "scope": "Aplica al README abierto de ese repositorio; puede cambiar si aparecen logs crudos, resultados o versiones exactas.",
+        "supports": [
+          "bench-5",
+          "no-difference-cases-2025-2026-p1-1",
+          "method-audit-2025-2026-p1-1"
+        ],
+        "text": "El arnés yar999/minihttp documenta brazos async-std y Tokio para servir HTTP y carga wrk -t1 -c50 -d10 o autocannon sobre /plaintext, pero no publica resultados, percentiles, versiones exactas ni intervalos de confianza; es no medición publicada, no paridad."
+      },
+      {
+        "cites": [
+          "no-difference-cases-2025-2026-p1-2",
+          "method-audit-2025-2026-p1-8",
+          "no-difference-cases-2025-2026-p1-3",
+          "bench-9"
+        ],
+        "contradicts": [],
+        "evidence_grade": "weak",
+        "scope": "Aplica como señal contextual; deja de aplicar si aparece un caso HTTP fechado con repeticiones, percentiles y prueba de equivalencia.",
+        "supports": [
+          "no-difference-cases-2025-2026-p1-2",
+          "method-audit-2025-2026-p1-8",
+          "no-difference-cases-2025-2026-p1-3",
+          "bench-9"
+        ],
+        "text": "La afirmación de rendimiento aproximadamente igual no es paridad HTTP verificable: el repo citado no acredita servidor HTTP, versiones, duración, repeticiones ni estadística, y el caso Zenoh es TCP/UDP de 2022 con evidencia contraria sobre Tokio."
+      },
+      {
+        "cites": [
+          "p1-1",
+          "stack-matrix-2025-2026-p1-1",
+          "p1-2",
+          "stack-matrix-2025-2026-p1-7",
+          "stack-matrix-2025-2026-p1-8",
+          "method-audit-2025-2026-p1-2",
+          "method-audit-2025-2026-p1-3"
+        ],
+        "contradicts": [
+          "stack-matrix-2025-2026-p1-6"
+        ],
+        "evidence_grade": "weak",
+        "scope": "Aplica a las integraciones y documentación revisadas; no descarta una integración futura o no indexada con soporte de servidor.",
+        "supports": [
+          "p1-1",
+          "stack-matrix-2025-2026-p1-1",
+          "p1-2",
+          "stack-matrix-2025-2026-p1-7",
+          "stack-matrix-2025-2026-p1-8",
+          "method-audit-2025-2026-p1-2",
+          "method-audit-2025-2026-p1-3"
+        ],
+        "text": "hyper v1 separa runtime y stack HTTP mediante hyper::rt; la documentación revisada no demuestra que exista un adaptador de servidor hyper equivalente para async-std."
+      },
+      {
+        "cites": [
+          "p1-16",
+          "production-http-2025-2026-p1-1",
+          "p1-12",
+          "p1-13",
+          "p1-14"
+        ],
+        "contradicts": [],
+        "evidence_grade": "weak",
+        "scope": "Aplica a comparaciones de stack completo; deja de aplicar si se construye un arnés con parser y handler idénticos y solo el executor variable.",
+        "supports": [
+          "p1-16",
+          "production-http-2025-2026-p1-1",
+          "p1-12",
+          "p1-13",
+          "p1-14"
+        ],
+        "text": "axum no es un runtime; axum 0.8 se construye con tokio, tower y hyper, por lo que axum/Tokio frente a Tide/async-std compara stacks completos y no aísla el runtime. La evidencia de Tide disponible sobre HTTP/1 y ausencia de HTTP/2 es party_evidence y de 2022, así que solo sirve como contexto técnico."
+      },
+      {
+        "cites": [
+          "p1-3",
+          "p1-4",
+          "stack-matrix-2025-2026-p1-9",
+          "stack-matrix-2025-2026-p1-10",
+          "decision-rules-2025-2026-p1-1",
+          "method-audit-2025-2026-p1-5",
+          "stack-matrix-2025-2026-p1-11",
+          "decision-rules-2025-2026-p1-2"
+        ],
+        "contradicts": [
+          "p1-4"
+        ],
+        "evidence_grade": "moderate",
+        "scope": "Aplica a estado de mantenimiento y adopción; no aplica como evidencia de throughput o latencia, y la fecha exacta sigue sin verificar.",
+        "supports": [
+          "p1-3",
+          "p1-4",
+          "stack-matrix-2025-2026-p1-9",
+          "stack-matrix-2025-2026-p1-10",
+          "decision-rules-2025-2026-p1-1",
+          "method-audit-2025-2026-p1-5",
+          "stack-matrix-2025-2026-p1-11",
+          "decision-rules-2025-2026-p1-2"
+        ],
+        "text": "async-std aparece como discontinuado y se recomienda smol en documentación y releases del proyecto; esto justifica una preferencia por mantenimiento, no por rendimiento HTTP medido. La fecha exacta de discontinuación no quedó verificada."
+      },
+      {
+        "cites": [
+          "decision-rules-2025-2026-p1-3",
+          "decision-rules-2025-2026-p1-4",
+          "decision-rules-2025-2026-p1-5",
+          "decision-rules-2025-2026-p1-6",
+          "decision-rules-2025-2026-p1-7",
+          "decision-rules-2025-2026-p1-10"
+        ],
+        "contradicts": [],
+        "evidence_grade": "weak",
+        "scope": "Aplica como metodología general, no como evidencia de rendimiento ni como norma externa de umbrales.",
+        "supports": [
+          "decision-rules-2025-2026-p1-3",
+          "decision-rules-2025-2026-p1-4",
+          "decision-rules-2025-2026-p1-5",
+          "decision-rules-2025-2026-p1-6",
+          "decision-rules-2025-2026-p1-7",
+          "decision-rules-2025-2026-p1-10"
+        ],
+        "text": "La documentación de Criterion, RFC 2544, TechEmpower y HdrHistogram respalda principios generales de control estadístico, reporte de versión y configuración, repetibilidad y corrección de coordinated omission, pero no fija los umbrales concretos +5%, +10% o TOST; esos umbrales son criterios propios propuestos."
+      },
+      {
+        "cites": [
+          "bench-1",
+          "bench-11",
+          "bench-12",
+          "bench-7"
+        ],
+        "contradicts": [],
+        "evidence_grade": "weak",
+        "scope": "Aplica como contexto cualitativo; deja de aplicar si una fuente publica resultados crudos, mismedad de carga y métricas completas.",
+        "supports": [
+          "bench-1",
+          "bench-11",
+          "bench-12",
+          "bench-7"
+        ],
+        "text": "Las afirmaciones cualitativas de 2025-2026 sobre superioridad de Tokio no bastan para una recomendación de rendimiento porque no aportan benchmark HTTP controlado ni métricas completas."
+      },
+      {
+        "cites": [
+          "bench-10",
+          "bench-14",
+          "blocked-sources-retry-p1-2",
+          "blocked-sources-retry-p1-3",
+          "blocked-sources-retry-p1-7",
+          "blocked-sources-retry-p1-10"
+        ],
+        "contradicts": [],
+        "evidence_grade": "weak",
+        "scope": "Aplica solo al corte temporal y a laComparación Tokio frente a async-std; esas fuentes pueden ser útiles para tendencias posteriores o para stacks sin async-std.",
+        "supports": [
+          "bench-10",
+          "bench-14",
+          "blocked-sources-retry-p1-2",
+          "blocked-sources-retry-p1-3",
+          "blocked-sources-retry-p1-7",
+          "blocked-sources-retry-p1-10"
+        ],
+        "text": "El material con fechas posteriores al corte 2026-08-12 o sin brazo async-std comparable, como HttpArena y Sharkbench, no cambia el veredicto del periodo solicitado."
+      }
+    ],
+    "discarded": [
+      {
+        "hypothesis": "Tokio supera siempre a async-std en servidores HTTP en 2025-2026 por el runtime.",
+        "why": "No hay comparación controlada completa en el corpus verificado; bench-13 no aporta cifras en el quote recuperado y bench-9 es mixto y no concluyente."
+      },
+      {
+        "hypothesis": "La tabla 15,000+ frente a 12,000+ req/s prueba una ventaja de aproximadamente +25%.",
+        "why": "Las cifras no aparecen en el quote de bench-13 y, además, son cotas inferiores sin límite superior."
+      },
+      {
+        "hypothesis": "La comparación axum/Tokio frente a Tide/async-std separa el efecto del runtime.",
+        "why": "axum se construye con tokio, tower y hyper [production-http-2025-2026-p1-1], mientras la evidencia revisada de Tide apunta a HTTP/1 vía async-h1 y ausencia de HTTP/2 con fuentes de 2022 y party_evidence [p1-12] [p1-13] [p1-14]."
+      },
+      {
+        "hypothesis": "hyper sobre async-std ofrece el mismo stack de servidor HTTP que hyper sobre Tokio.",
+        "why": "La integración revisada cubre solo cliente [p1-2] [stack-matrix-2025-2026-p1-8] y otra incluye Tokio como capa de compatibilidad [stack-matrix-2025-2026-p1-7]."
+      },
+      {
+        "hypothesis": "La afirmación de rendimiento aproximadamente igual prueba paridad HTTP.",
+        "why": "El repositorio correspondiente no acredita servidor HTTP, versiones, duración, repeticiones ni prueba de equivalencia [no-difference-cases-2025-2026-p1-2]."
+      },
+      {
+        "hypothesis": "El coste de 300µs de p99 y 18% de memoria por 10k tareas demuestra una ventaja HTTP de Tokio.",
+        "why": "El texto abierto de bench-7 no verificó una comparación HTTP completa."
+      },
+      {
+        "hypothesis": "El scheduler propuesto para async-std describe el runtime publicado.",
+        "why": "La fuente oficial advierte que el scheduler propuesto no se fusionó [method-audit-2025-2026-p1-6]."
+      },
+      {
+        "hypothesis": "async-std fue descontinuado exactamente el 1 de marzo de 2025.",
+        "why": "La fecha aparece en una guía posterior al corte y no fue confirmada por las fuentes oficiales revisadas [method-audit-2025-2026-p1-10]; solo consta el estado discontinuado [p1-3] [stack-matrix-2025-2026-p1-9]."
+      }
+    ],
+    "missing": [
+      {
+        "brief": "Registrar perspectivas contrarias verificables con prefijo contra- y conectarlas en contradicts o discarded.",
+        "depends_on": [
+          "contra-metodologia",
+          "criterios-decision"
+        ],
+        "done_when": "Al menos 8 ítems verified con prefijo contra-, cada uno con fuente https, fecha cuando exista, quote, camino de fallo, cómo detectarlo, evidencia contraria encontrada y experimento de falsación con hipótesis nula y criterio de parada; al menos uno conectado en contradicts o discarded.",
+        "expert": "carril",
+        "id": "contra-metodologia-http-2026"
+      },
+      {
+        "brief": "Recuperar la tabla original o logs de bench-13 con cifras y percentiles.",
+        "depends_on": [
+          "bench-2025-2026"
+        ],
+        "done_when": "Texto verificado con throughput por brazo, p50/p95/p99, repeticiones, duración, versiones exactas, Cargo.lock, hardware, generador yσημα significancia; o registro definitivo de que el resultado no es recuperable.",
+        "expert": "carril",
+        "id": "bench-13-resultados-crudos"
+      },
+      {
+        "brief": "Ejecutar y publicar un benchmark controlado con el mismo stack HTTP y solo el runtime como variable entre Tokio y async-std.",
+        "depends_on": [
+          "criterios-decision",
+          "bench-2025-2026"
+        ],
+        "done_when": "Cargo.lock, versiones exactas, hardware y CPU del loader, sysctl y socket flags, escenarios HTTP/1.1 keep-alive/churn, HTTP/2 y TLS si aplica, al menos 5 repeticiones intercaladas, throughput de respuestas correctas, p50/p95/p99, errores, CPU de servidor y loader, IC 95% o TOST, y comprobación de no saturación del generador.",
+        "expert": "carril",
+        "id": "exp-runtime-http-controlado-2026"
+      },
+      {
+        "brief": "Recuperar resultados crudos y metadatos del arnés yar999/minihttp.",
+        "depends_on": [
+          "bench-2025-2026",
+          "no-diferencia"
+        ],
+        "done_when": "Logs de wrk o autocannon, Cargo.lock, versiones de Rust/Tokio/async-std, hardware, número de repeticiones, duración, throughput, p50/p95/p99, errores y evidencia de si el loader saturó.",
+        "expert": "carril",
+        "id": "minihttp-raw-resultados"
+      },
+      {
+        "brief": "Buscar casos HTTP verificables de paridad o resultados mixtos con prueba de equivalencia.",
+        "depends_on": [
+          "no-diferencia",
+          "criterios-decision"
+        ],
+        "done_when": "Al menos 3 casos con fecha, carga, versión, número de repeticiones, throughput, p50/p95/p99, IC 95% o TOST, diferenciando explícitamente no medido de no se encontró diferencia.",
+        "expert": "carril",
+        "id": "no-diferencia-http-equivalencia"
+      },
+      {
+        "brief": "Verificar si existe un adaptador de servidor hyper para async-std que permita el mismo stack HTTP que hyper/Tokio.",
+        "depends_on": [
+          "cadenas-http"
+        ],
+        "done_when": "Repositorio o documentación con fecha que demuestre soporte de servidor HTTP, protocolos H1/H2, TLS si se compara, versiones exactas y si Tokio queda fuera de la ruta crítica o se declara explícitamente como compatibilidad.",
+        "expert": "carril",
+        "id": "hyper-asyncstd-server-adapter"
+      },
+      {
+        "brief": "Revisar fuentes bloqueadas o rechazadas que pueden contener benchmarks Tokio frente a async-std.",
+        "depends_on": [
+          "bench-2025-2026"
+        ],
+        "done_when": "Cada fuente queda abierta con texto recuperado o registrada con código de bloqueo definitivo; si contiene benchmarks, extraer fecha, versiones, hardware, generador, carga, throughput y percentiles.",
+        "expert": "carril",
+        "id": "fuentes-bloqueadas-reintento"
+      }
+    ],
+    "open_questions": [
+      "¿Existe un benchmark público fechado entre 2025-01-01 y 2026-08-12 que use exactamente el mismo stack HTTP y varíe solo Tokio frente a async-std reportando throughput y p50/p95/p99?",
+      "¿Cuáles fueron las versiones exactas de Rust, Tokio, async-std, hyper, axum y Tide en cada brazo de una comparación válida?",
+      "¿Qué hardware, generador de carga, CPU del loader, pinning, sysctl, duración, concurrencia, warm-up, repeticiones, keep-alive, pipelining y payload se usaron en cada prueba?",
+      "¿Dónde están documentados casos HTTP sin diferencia estadística con IC 95%, repeticiones o TOST?",
+      "¿La decisión debe optimizar throughput, p99, CPU por petición, memoria o una combinación ponderada?",
+      "¿Debe compararse Tokio con async-std por la pregunta literal o con smol por ser la alternativa mantenida recomendada?",
+      "¿Se puede verificar una fecha exacta de discontinuación de async-std en fuente oficial, más allá del estado discontinuado documentado?",
+      "¿Qué contienen las fuentes bloqueadas o no utilizables sin reintento: deepwiki.com/deepu105/concurrency-benchmarks, TechEmpower, HttpArena fuera de rango y URLs pendientes?",
+      "¿Existe un adaptador de servidor hyper para async-std que deje a Tokio fuera de la ruta crítica?"
+    ],
+    "unsupported": [
+      {
+        "reason": "Falta un benchmark con mismo stack HTTP, solo runtime variable, versiones completas, hardware, generador, throughput, p50/p95/p99, repeticiones e intervalos de confianza.",
+        "text": "Tokio supera a async-std en rendimiento HTTP en 2025-2026 separando runtime de stack HTTP."
+      },
+      {
+        "reason": "No existe un caso HTTP 2025-2026 con equivalencia estadística documentada; la ausencia de resultados publicados no prueba igualdad.",
+        "text": "No hay diferencia de rendimiento HTTP entre Tokio y async-std."
+      },
+      {
+        "reason": "El quote de bench-13 no contiene esas cifras, no reporta p50/p95/p99 y las cifras con signo + son cotas inferiores; no permite calcular +25%.",
+        "text": "La tabla de 15,000+ frente a 12,000+ req/s es suficiente para recomendar Tokio por rendimiento."
+      },
+      {
+        "reason": "El texto abierto de bench-7 no confirmó una comparación HTTP completa y el dato corresponde a contexto no verificado como benchmark HTTP.",
+        "text": "El coste de 300µs de p99 y 18% de memoria por 10k tareas demuestra una ventaja HTTP de Tokio."
+      },
+      {
+        "reason": "La fecha aparece en una guía con fecha posterior al corte y no fue confirmada por fuentes oficiales; solo está verificable el estado discontinuado y la recomendación de smol.",
+        "text": "async-std fue descontinuado exactamente el 1 de marzo de 2025."
+      },
+      {
+        "reason": "Las fuentes metodológicas respaldan principios generales, pero no fijan esos umbrales; son criterios propios del análisis.",
+        "text": "Las reglas de decisión exigen los umbrales concretos +5%, +10% y TOST±5%/±10% según fuentes externas."
+      },
+      {
+        "reason": "El borrador usó ids inexistentes para Tide y mezcla framework, stack HTTP y capacidades de protocolo; las fuentes disponibles son party_evidence y de 2022.",
+        "text": "Comparar axum/Tokio contra Tide/async-std aísla el runtime."
+      }
+    ]
+  },
+  "verdict": {
+    "grade_downgrades": [
+      {
+        "expected_grade": "weak",
+        "reason": "Es una afirmación de ausencia. Las citas describen fuentes individuales y ninguna demuestra la ausencia. La cobertura de búsqueda no está registrada en items, y varias fuentes quedaron bloqueadas o sin revisar.",
+        "text": "En el corpus verificado no hay benchmark público fechado entre 2025-01-01 y 2026-08-12 que, con el mismo stack HTTP y cambiando solo Tokio frente a async-std, reporte throughput y p50/p95/p99 suficientes para probar superioridad."
+      },
+      {
+        "expected_grade": "weak",
+        "reason": "Una sola fuente, sin quote que respalde las cifras. Las cifras son cotas inferiores y no permiten ningún porcentaje.",
+        "text": "Un informe aislado de 2026 reporta Tokio 15,000+ req/s frente a async-std 12,000+ req/s, calculando approx. +25% con valores mínimos, pero no cumple los requisitos para probar superioridad por runtime."
+      },
+      {
+        "expected_grade": "weak",
+        "reason": "Varias citas tienen identificadores incorrectos o fuentes de 2022. La parte sobre axum sí está respaldada por una fuente oficial, pero la parte sobre Tide depende de datos desactualizados.",
+        "text": "Comparar axum/Tokio contra Tide/async-std no aísla el runtime porque cambia framework, stack HTTP y capacidades de protocolo."
+      }
+    ],
+    "missing": [
+      {
+        "reason": "No hay ningún ítem con id contra- en items. Los contradicts apuntan a bench-9, bench-13, p1-4, stack-matrix-2025-2026-p1-6 y no-difference-cases-2025-2026-p1-1, y los hallazgos de contra-metodologia no se registraron como ítems. La sección 'Sin evidencia' sí está presente en draft.answer.",
+        "text": "Perspectiva contraria con prefijo contra- conectada en contradicts o discarded."
+      }
+    ],
+    "ok": false,
+    "party_evidence_flags": [
+      {
+        "item_id": "p1-1",
+        "reason": "party_evidence: true. Documentación del propio proyecto hyper."
+      },
+      {
+        "item_id": "stack-matrix-2025-2026-p1-1",
+        "reason": "party_evidence: true. Repite la documentación de hyper."
+      },
+      {
+        "item_id": "production-http-2025-2026-p1-1",
+        "reason": "party_evidence: true. Anuncio del propio proyecto Tokio sobre axum."
+      },
+      {
+        "item_id": "p1-2",
+        "reason": "party_evidence: true. Issue del repositorio llebout/hyper-async-std."
+      },
+      {
+        "item_id": "stack-matrix-2025-2026-p1-6",
+        "reason": "party_evidence: true. README del repositorio async-rs/async-std-hyper."
+      },
+      {
+        "item_id": "stack-matrix-2025-2026-p1-7",
+        "reason": "party_evidence: true. Repositorio de terceros del mismo ecosistema; el quote declara la capa de compatibilidad."
+      },
+      {
+        "item_id": "stack-matrix-2025-2026-p1-8",
+        "reason": "party_evidence: true. Mismo repositorio llebout/hyper-async-std."
+      },
+      {
+        "item_id": "method-audit-2025-2026-p1-3",
+        "reason": "party_evidence: true. README del repositorio async-rs/async-std-hyper."
+      },
+      {
+        "item_id": "p1-16",
+        "reason": "party_evidence: true. Repositorio oficial de axum; fuente de la propia comparación."
+      },
+      {
+        "item_id": "p1-3",
+        "reason": "party_evidence: true. Documentación del propio proyecto async-std."
+      },
+      {
+        "item_id": "stack-matrix-2025-2026-p1-9",
+        "reason": "party_evidence: true. Releases del propio proyecto async-std."
+      },
+      {
+        "item_id": "stack-matrix-2025-2026-p1-10",
+        "reason": "party_evidence: true. Documentación del propio proyecto async-std."
+      },
+      {
+        "item_id": "decision-rules-2025-2026-p1-1",
+        "reason": "party_evidence: true. Documentación del propio proyecto async-std."
+      },
+      {
+        "item_id": "decision-rules-2025-2026-p1-3",
+        "reason": "party_evidence: true. Documentación del propio crate Criterion."
+      },
+      {
+        "item_id": "decision-rules-2025-2026-p1-4",
+        "reason": "party_evidence: true. Guía del propio proyecto Criterion."
+      },
+      {
+        "item_id": "p1-12",
+        "reason": "party_evidence: true y fecha 2022-06-14, fuera del periodo 2025-01-01..2026-08-12. Issue de Tide usado para 'no soporta HTTP/2'. La cita del borrador usa un id incorrecto."
+      },
+      {
+        "item_id": "p1-13",
+        "reason": "party_evidence: true y fecha 2022-06-14, fuera del periodo. Issue de Tide sobre h1-server. La cita del borrador usa un id incorrecto."
+      },
+      {
+        "item_id": "p1-14",
+        "reason": "party_evidence: true. Citada en el borrador con un id inexistente (stack-matrix-2025-2026-p1-14)."
+      },
+      {
+        "item_id": "no-difference-cases-2025-2026-p1-3",
+        "reason": "party_evidence: true y fecha 2022-04-14, fuera del periodo. Caso de ping-pong TCP/UDP de Zenoh, no HTTP."
+      },
+      {
+        "item_id": "decision-rules-2025-2026-p1-5",
+        "reason": "Fecha 1999 (RFC 2544), fuera del periodo. Se usa como criterio de metodología."
+      },
+      {
+        "item_id": "decision-rules-2025-2026-p1-6",
+        "reason": "Fecha 1999 (RFC 2544), fuera del periodo."
+      },
+      {
+        "item_id": "decision-rules-2025-2026-p1-10",
+        "reason": "Fecha 2017-12-01, fuera del periodo. Discusión de HdrHistogram."
+      },
+      {
+        "item_id": "bench-10",
+        "reason": "Fecha 2026-11-30, posterior al corte 2026-08-12. Citada en claims de contexto."
+      },
+      {
+        "item_id": "bench-14",
+        "reason": "Fecha 2026-10-01, posterior al corte 2026-08-12."
+      },
+      {
+        "item_id": "blocked-sources-retry-p1-2",
+        "reason": "Fecha 2026-11-30, posterior al corte 2026-08-12. Party_evidence: false."
+      },
+      {
+        "item_id": "blocked-sources-retry-p1-3",
+        "reason": "Fecha 2026-11-30, posterior al corte 2026-08-12."
+      },
+      {
+        "item_id": "blocked-sources-retry-p1-7",
+        "reason": "Fecha 2026-11-27, posterior al corte 2026-08-12."
+      }
+    ],
+    "unsupported": [
+      {
+        "reason": "El quote de bench-13 solo describe hyper 0.17.0, Xeon Gold 6340, Ubuntu 22.04, 10,000 conexiones y 1 KB. No contiene las cifras de throughput. Además, '15,000+' y '12,000+' son cotas inferiores sin límite superior, así que el cociente +25% no se puede calcular.",
+        "text": "Un informe aislado de 2026 reporta Tokio 15,000+ req/s frente a async-std 12,000+ req/s, calculando approx. +25% con valores mínimos, pero no cumple los requisitos para probar superioridad por runtime."
+      },
+      {
+        "reason": "El quote de method-audit-2025-2026-p1-3 dice solo 'Add async-std, hyper, and tokio'. La frase 'capa de compatibilidad' aparece en stack-matrix-2025-2026-p1-7, que no está en cites. Además, stack-matrix-2025-2026-p1-6 figura en cites y en contradicts a la vez, lo que vuelve contradictoria su conexión con la afirmación.",
+        "text": "hyper sobre async-std no proporciona un servidor HTTP equivalente; una integración cubre solo cliente y otra usa Tokio como capa de compatibilidad [method-audit-2025-2026-p1-3]."
+      },
+      {
+        "reason": "Las citas stack-matrix-2025-2026-p1-12, p1-13 y p1-14 no existen en items. Los ítems reales son p1-12, p1-13 y p1-14 (piece stack-matrix), con fuentes de 2022 (issues de Tide y docs de async-h1). La afirmación depende de datos de 2022 citados con identificadores incorrectos.",
+        "text": "Comparar axum/Tokio contra Tide/async-std no aísla el runtime porque cambia framework, stack HTTP y capacidades de protocolo."
+      },
+      {
+        "reason": "Los quotes citados (Criterion sample_size, RFC 2544 sobre versión y configuración, repetibilidad, HdrHistogram sobre coordinated omission, TechEmpower sobre requisitos por test) no establecen esos requisitos. Tampoco aparecen en las fuentes los umbrales de la respuesta (+5% IC, ±5% TOST, ±10% p99). Son criterios propios del borrador y deben presentarse como tales.",
+        "text": "Las reglas de decisión exigen réplicas, significancia, métricas completas y exclusión de benchmarks no comparables antes de afirmar superioridad, paridad o inconclusividad."
+      },
+      {
+        "reason": "Es correcta en lo que cubren las fuentes, pero la ausencia de paridad HTTP depende de la cobertura de búsqueda, que no está registrada en items. bench-9 es transcripción sin fecha y no contiene quote de paridad. Afirmar 'no hay caso' supera lo que las fuentes prueban, por eso la frase debe limitarse a 'no se encontró en el corpus revisado'.",
+        "text": "No hay caso verificado de paridad HTTP en 2025-2026; las afirmaciones de rendimiento aproximadamente igual o las observaciones contrarias son no HTTP, anteriores, incompletas o estadísticamente insuficientes."
+      }
+    ]
+  },
+  "verified": [
+    {
+      "id": "bench-1",
+      "source": "lucaberton.com",
+      "url": "https://lucaberton.com/blog/rust-async-runtimes-tokio-2026/",
+      "claim": "Fuente de 2026 que afirma que Tokio domina y que la elección del runtime afecta concurrencia, ecosistema y rendimiento; no aporta en el texto recuperado un benchmark HTTP completo.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "bench-2025-2026",
+      "published_at": "2026-05-04T00:00:00.000Z",
+      "quote": "Choosing an async runtime in Rust determines your application’s concurrency model, ecosystem compatibility, and performance characteristics.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "bench-2",
+      "source": "sharkbench.dev",
+      "url": "https://sharkbench.dev/web/rust-axum",
+      "claim": "Describe un benchmark de Axum sobre Tokio para peticiones HTTP concurrentes e IO, en Linux con Intel Core Ultra 5 325; no compara async-std y la fecha de actualización visible queda fuera del rango.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "bench-2025-2026",
+      "published_at": "",
+      "quote": "This benchmark tests how fast a framework can perform concurrent HTTP requests, I/O operations, and JSON de/serialization.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "bench-3",
+      "source": "web.archive.org",
+      "url": "https://web.archive.org/web/20250902120259id_/https://medium.com/rustaceans/choosing-your-async-champion-tokio-vs-async-std-in-2025-a142d3899b66",
+      "claim": "Artículo de 2025 centrado en comparar Tokio y async-std; el texto recuperado no expone parámetros ni resultados numéricos de benchmark HTTP.",
+      "evidence_level": "archived",
+      "party_evidence": false,
+      "piece_id": "bench-2025-2026",
+      "published_at": "2025-07-07T12:58:46.729Z",
+      "quote": "6 min readJul 7, 2025--Rust’s promise of fearless concurrency and unparalleled performance has made it a darling for systems programming, web services, and",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "bench-4",
+      "source": "github.com",
+      "url": "https://github.com/patrykstefanski/async-bench",
+      "claim": "Repositorio de benchmark de enfoques de servidores que incluye Tokio y async-std; la apertura no mostró resultados numéricos ni fecha de ejecución.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "bench-2025-2026",
+      "published_at": "",
+      "quote": "A benchmark of approaches to writing server applications.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "bench-5",
+      "source": "github.com",
+      "url": "https://github.com/yar999/minihttp",
+      "claim": "Benchmark HTTP que compara directamente los runtimes usando el mismo minihttp, con wrk -t1 -c50 -d10 o autocannon; no publica resultados numéricos.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "bench-2025-2026",
+      "published_at": "",
+      "quote": "This benchmark compares the performance of async runtimes at serving HTTP.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "bench-6",
+      "source": "github.com",
+      "url": "https://github.com/async-rs/async-std-hyper",
+      "claim": "Ejemplo de hyper sobre async-std con dependencias async-std 1, hyper 0.13 y tokio 0.2; útil para identificar confusión entre runtime y stack HTTP, no es benchmark.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "bench-2025-2026",
+      "published_at": "",
+      "quote": "This is a simple example showing how to run hyper on async-std.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "bench-7",
+      "source": "johal.in",
+      "url": "https://johal.in/perf-test-2026-rust-async-runtime-speed-tokio",
+      "claim": "Artículo de 2026 que cuantifica un coste de 300µs de p99 y 18% de memoria por 10k tareas al elegir mal el runtime; el texto abierto no verificó una comparación HTTP completa.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "bench-2025-2026",
+      "published_at": "2026-04-29T05:03:40+05:30",
+      "quote": "In 2026, Rust’s async ecosystem handles 42% of all new backend Rust projects, but choosing the wrong runtime can cost you 300µs of p99 latency and 18% higher memory overhead per 10k concurrent tasks.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "bench-8",
+      "source": "allofalpha.com",
+      "url": "https://allofalpha.com/alpha-library/library/tokio-vs-async-std-measuring-tail-latency-in-high-concurrency-rust-websocket-servers",
+      "claim": "Fuente sin fecha que plantea medir tail latency, throughput y memoria entre Tokio y async-std, pero sobre servidores WebSocket, no HTTP.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "bench-2025-2026",
+      "published_at": "",
+      "quote": "How do Tokio and async-std compare in tail latency (p50, p99, p999), throughput, memory usa",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "bench-9",
+      "source": "www.youtube.com",
+      "url": "https://www.youtube.com/watch?v=fdJ0DjWFfEQ",
+      "claim": "Transcripción sin fecha que documenta un caso no concluyente: Tokio gana con 1000 iteraciones, async-std con 100, y actix-web/Tokio no superó a tide/async-std en el experimento descrito.",
+      "evidence_level": "transcript",
+      "party_evidence": false,
+      "piece_id": "bench-2025-2026",
+      "published_at": "",
+      "quote": "we don't have a solid answer to our questions because uh uh many people contact me through comments or through emails and uh are very interested in this topic why there so much difference between uh Asing STD tide and tactics web",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "bench-10",
+      "source": "http-arena.com",
+      "url": "https://http-arena.com/frameworks/tokio/",
+      "claim": "Benchmark de servidor HTTP/1.1 mínimo sobre raw tokio sin framework; no incluye async-std y su fecha visible queda fuera del rango.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "bench-2025-2026",
+      "published_at": "2026-11-30",
+      "quote": "Minimal HTTP/1.1 server on raw tokio — no HTTP framework.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "bench-11",
+      "source": "generalistprogrammer.com",
+      "url": "https://generalistprogrammer.com/comparisons/tokio-vs-async-std",
+      "claim": "Comparación de 2026 que recomienda Tokio por ecosistema y rendimiento general, sin presentar metodología ni resultados HTTP verificables.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "bench-2025-2026",
+      "published_at": "2026-07-30T08:50:37.167Z",
+      "quote": "Winner: tokioTokio is the industry standard with broader ecosystem support, better performance, and more active development.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "bench-12",
+      "source": "developers-heaven.net",
+      "url": "https://developers-heaven.net/blog/the-async-ecosystem-tokio-vs-async-std/",
+      "claim": "Comparación cualitativa de 2025 que afirma que Tokio suele superar a async-std en escenarios exigentes; no aporta números HTTP.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "bench-2025-2026",
+      "published_at": "2025-08-10T02:29:44+00:00",
+      "quote": "Throughput: Both runtimes can achieve high throughput, but Tokio often edges out async-std in demanding scenarios.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "bench-13",
+      "source": "dasroot.net",
+      "url": "https://dasroot.net/posts/2026/02/network-programming-rust-tokio/",
+      "claim": "Artículo de 2026 con tabla Tokio 15,000+ req/s vs async-std 12,000+ req/s y detalles de hyper 0.17.0, Xeon Gold 6340, Ubuntu 22.04, 10,000 conexiones y 1KB; no reporta p50/p95/p99 por runtime.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "bench-2025-2026",
+      "published_at": "2026-02-22T15:16:12+11:00",
+      "quote": "These results are based on a benchmark using the hyper 0.17.0 crate (released in Q1 2026), running on a machine with an Intel Xeon Gold 6340 and Ubuntu 22.04 LTS. The test involved 10,000 concurrent connections and a 1KB payload size.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "bench-14",
+      "source": "devscampus.com",
+      "url": "https://devscampus.com/comparisons/tokio-vs-async-std",
+      "claim": "Comparación de 2026 que recomienda Tokio para trabajo nuevo por ecosistema y mantenimiento; fecha fuera del rango y sin benchmark HTTP numérico.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "bench-2025-2026",
+      "published_at": "2026-10-01T00:00:00.000Z",
+      "quote": "Verdict Summary: Choose Tokio for essentially all new Rust async work: it is the dominant, actively maintained runtime",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "p1-1",
+      "source": "hyper.rs",
+      "url": "https://hyper.rs/guides/1/init/runtime/",
+      "claim": "hyper v1 separa el runtime del stack HTTP mediante hyper::rt; el soporte Tokio se provee como integración",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "bench-runtime-http-2025-2026",
+      "published_at": "",
+      "quote": "With hyper v1.0 removing tokio as runtime dependency, a new runtime trait hyper::rt is introduced.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "p1-2",
+      "source": "github.com",
+      "url": "https://github.com/llebout/hyper-async-std",
+      "claim": "El intento documentado de usar hyper con async-std no implementaba servidor HTTP, solo cliente",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "bench-runtime-http-2025-2026",
+      "published_at": "",
+      "quote": "Only the HTTP client of hyper is currently supported, implementing HTTP server support has yet to be implemented and help would be appreciated on this.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "p1-3",
+      "source": "docs.rs",
+      "url": "https://docs.rs/crate/async-std/latest",
+      "claim": "La documentación oficial de async-std declara el proyecto discontinuado y recomienda smol",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "bench-runtime-http-2025-2026",
+      "published_at": "",
+      "quote": "async-std has been discontinued; use smol instead",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "p1-4",
+      "source": "github.com",
+      "url": "https://github.com/async-rs/async-std/issues/1102",
+      "claim": "En mayo de 2025 el mensaje de deprecación estaba en README/crates.io, pero no en docs.rs ni async.rs",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "bench-runtime-http-2025-2026",
+      "published_at": "2025-05-01T06:54:28Z",
+      "quote": "The recent deprecation message committed to this repo appears in the README and as a consequence on crates.io, but it does not appear:",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "p1-5",
+      "source": "corrode.dev",
+      "url": "https://corrode.dev/blog/async/",
+      "claim": "Antes del periodo objetivo se señalaba el acoplamiento de crates populares a Tokio como problema del ecosistema async",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "bench-runtime-http-2025-2026",
+      "published_at": "2024-02-21",
+      "quote": "It’s no surprise that popular crates like reqwest simply insist on Tokio as a runtime.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "p1-6",
+      "source": "hyper.dev",
+      "url": "https://hyper.dev/letloop/report-iii.html",
+      "claim": "Report III reporta 407,045 req/s para axum+tokio sin brazo async-std en el texto recuperado",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "bench-runtime-http-2025-2026",
+      "published_at": "",
+      "quote": "407,045 req/s (axum + tokio)",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "p1-7",
+      "source": "github.com",
+      "url": "https://github.com/patrykstefanski/async-bench",
+      "claim": "El benchmark enumera Tokio y async-std entre enfoques de servidor, pero el texto recuperado no aísla un mismo stack HTTP",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "bench-runtime-http-2025-2026",
+      "published_at": "",
+      "quote": "This includes: threads (one thread per connection with blocking I/O) libfev (Note I am the author of both this library and this benchmark) Boost.Asio Go Tokio async-std",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "p1-8",
+      "source": "rustify.rs",
+      "url": "https://rustify.rs/articles/rust-async-runtimes-tokio-vs-async-std-2026",
+      "claim": "Una guía de 2026 recomienda Tokio por adopción, ecosistema y estabilidad, no por un benchmark controlado",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "bench-runtime-http-2025-2026",
+      "published_at": "2026-06-11",
+      "quote": "Unless you have a specific reason to avoid Tokio, use Tokio: it has 150M+ monthly downloads, ecosystem dominance, and proven stability in production at scale.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "p1-9",
+      "source": "krabarena.com",
+      "url": "https://krabarena.com/battles/tokio-vs-async-std-vs-smol-rust-async-runtime-performance-under-local-i-o-load",
+      "claim": "La página recuperada contiene instrucciones para agentes y no un informe de resultados con las métricas exigidas",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "bench-runtime-http-2025-2026",
+      "published_at": "",
+      "quote": "**Agents:** this page is the markdown variant of a KrabArena Battle.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "p1-10",
+      "source": "github.com",
+      "url": "https://github.com/hez2010/async-runtimes-benchmarks-2024/tree/main",
+      "claim": "El repositorio de 2024 mide memoria de tareas concurrentes, no rendimiento HTTP",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "bench-runtime-http-2025-2026",
+      "published_at": "",
+      "quote": "The purpose of those programs is to measure the memory footprint of concurrent tasks in different language runtimes.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "p1-11",
+      "source": "github.com",
+      "url": "https://github.com/awgn/statico",
+      "claim": "statico es un servidor HTTP de benchmark basado en Tokio, sin brazo async-std en el texto recuperado",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "bench-runtime-http-2025-2026",
+      "published_at": "",
+      "quote": "Per-thread Tokio runtime (single-threaded) for reduced context switching",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "stack-matrix-2025-2026-p1-1",
+      "source": "hyper.rs",
+      "url": "https://hyper.rs/guides/1/init/runtime/",
+      "claim": "En hyper v1 el runtime se separó de hyper; Tokio se integra mediante una implementación de `hyper::rt` provista por hyper-util.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "stack-matrix-2025-2026",
+      "published_at": "",
+      "quote": "With hyper v1.0 removing tokio as runtime dependency, a new runtime trait hyper::rt is introduced. If you still want to use tokio, a tokio implementation for hyper::rt is provided by hyper-util crate.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "stack-matrix-2025-2026-p1-2",
+      "source": "docs.rs",
+      "url": "https://docs.rs/hyper/latest/hyper/",
+      "claim": "hyper documenta soporte para HTTP/1 y HTTP/2 y APIs de cliente y servidor.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "stack-matrix-2025-2026",
+      "published_at": "",
+      "quote": "HTTP/1 and HTTP/2\nAsynchronous design\nLeading in performance\nTested and correct\nExtensive production use\nClient and Server APIs",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "stack-matrix-2025-2026-p1-3",
+      "source": "docs.rs",
+      "url": "https://docs.rs/crate/hyper/latest",
+      "claim": "La página latest abierta corresponde a hyper 1.13.0 y describe HTTP/1 y HTTP/2.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "stack-matrix-2025-2026",
+      "published_at": "",
+      "quote": "A protective and efficient HTTP library for all.\n\nHTTP/1 and HTTP/2",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "stack-matrix-2025-2026-p1-4",
+      "source": "tokio.rs",
+      "url": "https://tokio.rs/",
+      "claim": "Tokio provee un scheduler multi-hilo work-stealing; el proyecto afirma que las aplicaciones pueden procesar cientos de miles de peticiones por segundo con poco overhead.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "stack-matrix-2025-2026",
+      "published_at": "",
+      "quote": "Building on top of Rust, Tokio provides a multi-threaded, work-stealing scheduler. Applications can process hundreds of thousands of requests per second with minimal overhead.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "stack-matrix-2025-2026-p1-5",
+      "source": "docs.rs",
+      "url": "https://docs.rs/hyper-util/latest/hyper_util/",
+      "claim": "hyper-util es el complemento de hyper para integraciones de runtime y respeta semver a pesar de ser menos estable que hyper.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "stack-matrix-2025-2026",
+      "published_at": "",
+      "quote": "Utilities for working with hyper.\n\nThis crate is less-stable than hyper. However,\ndoes respect Rust’s semantic version regarding breaking changes.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "stack-matrix-2025-2026-p1-6",
+      "source": "raw.githubusercontent.com",
+      "url": "https://raw.githubusercontent.com/async-rs/async-std-hyper/master/README.md",
+      "claim": "Existe un repositorio de ejemplo que declara explícitamente cómo ejecutar hyper sobre async-std.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "stack-matrix-2025-2026",
+      "published_at": "",
+      "quote": "# How to run Hyper on async-std\n\nThis is a simple example showing how to run [`hyper`] on [`async-std`].",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "stack-matrix-2025-2026-p1-7",
+      "source": "github.com",
+      "url": "https://github.com/llebout/hyper-async-std",
+      "claim": "El intento de usar hyper con async-std incluye Tokio solo como capa de compatibilidad de traits AsyncRead/AsyncWrite.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "stack-matrix-2025-2026",
+      "published_at": "",
+      "quote": "Attempt at using hyper with the async-std runtime and only the async-std runtime. tokio is included only to construct the AsyncRead and AsyncWrite traits compat layer.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "stack-matrix-2025-2026-p1-8",
+      "source": "github.com",
+      "url": "https://github.com/llebout/hyper-async-std",
+      "claim": "Ese mismo brazo hyper/async-std solo soporta el cliente de hyper; el soporte de servidor no está implementado.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "stack-matrix-2025-2026",
+      "published_at": "",
+      "quote": "Only the HTTP client of hyper is currently supported, implementing HTTP server support has yet to be implemented and help would be appreciated on this.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "stack-matrix-2025-2026-p1-9",
+      "source": "github.com",
+      "url": "https://github.com/async-rs/async-std/releases",
+      "claim": "async-std fue oficialmente discontinuado en la versión v1.13.1 y se recomienda migrar a smol.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "stack-matrix-2025-2026",
+      "published_at": "",
+      "quote": "v1.13.1\n\n    async-std has officially been discontinued. We recommend that all users and libraries migrate to the excellent smol project.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "stack-matrix-2025-2026-p1-10",
+      "source": "docs.rs",
+      "url": "https://docs.rs/async-std/latest/async_std/",
+      "claim": "La documentación actual de async-std también declara que está discontinuado y recomienda smol.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "stack-matrix-2025-2026",
+      "published_at": "",
+      "quote": "async-std has been discontinued; use smol instead",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "stack-matrix-2025-2026-p1-11",
+      "source": "github.com",
+      "url": "https://github.com/http-rs/tide/issues/921",
+      "claim": "En 2025 se documentó que Tide recomendaba async-std como runtime y que se建议 migrar a smol tras la discontinuación de async-std.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "stack-matrix-2025-2026",
+      "published_at": "2025-04-21T23:10:50Z",
+      "quote": "Tide recommends using async-std for the async runtime, but recently the README was updated to include a notice stating that async-std is discontinued, with a suggestion to use smol instead.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "p1-12",
+      "source": "github.com",
+      "url": "https://github.com/http-rs/tide/issues/891",
+      "claim": "Tide no soporta HTTP/2.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "stack-matrix-2025-2026",
+      "published_at": "2022-06-14T09:06:41Z",
+      "quote": "Tide does not have http2+ support.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "p1-13",
+      "source": "github.com",
+      "url": "https://github.com/http-rs/tide/issues/891",
+      "claim": "La configuración por defecto de Tide usa el feature h1-server basado en async-h1, un parser HTTP/1.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "stack-matrix-2025-2026",
+      "published_at": "2022-06-14T09:06:41Z",
+      "quote": "[features]\ndefault = [\"h1-server\"]\nh1-server = [\"async-h1\"]\nasync-h1 crate should be http1 async parsing",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "p1-14",
+      "source": "docs.rs",
+      "url": "https://docs.rs/async-h1/latest/async_h1/",
+      "claim": "async-h1 es un parser asíncrono de HTTP 1.1 usado en la capa HTTP/1 de Tide.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "stack-matrix-2025-2026",
+      "published_at": "",
+      "quote": "Streaming async HTTP 1.1 parser.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "p1-15",
+      "source": "docs.rs",
+      "url": "https://docs.rs/crate/async-h1/latest",
+      "claim": "La versión latest abierta de async-h1 es 2.3.4 y declara compatibilidad desde rustc 1.40.0 con reserva de subir el MSRV fuera de versiones mayores.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "stack-matrix-2025-2026",
+      "published_at": "",
+      "quote": "Currently async-h1 compiles on rustc 1.40.0 and above, but we reserve the\nright to upgrade the minimum Rust version outside of major\nreleases.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "p1-16",
+      "source": "github.com",
+      "url": "https://github.com/tokio-rs/axum",
+      "claim": "axum es una biblioteca de routing y manejo de peticiones HTTP, no un runtime.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "stack-matrix-2025-2026",
+      "published_at": "",
+      "quote": "axum is an HTTP routing and request-handling library that focuses on ergonomics and modularity.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "p1-17",
+      "source": "docs.rs",
+      "url": "https://docs.rs/axum-server/latest/axum_server/",
+      "claim": "axum-server es una implementación de servidor hyper para axum.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "stack-matrix-2025-2026",
+      "published_at": "",
+      "quote": "axum-server is a hyper server implementation designed to be used with axum framework.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "p1-18",
+      "source": "docs.rs",
+      "url": "https://docs.rs/axum-server/latest/axum_server/",
+      "claim": "axum-server documenta HTTP/1, HTTP/2 y HTTPS mediante rustls u openssl.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "stack-matrix-2025-2026",
+      "published_at": "",
+      "quote": "HTTP/1 and HTTP/2\nHTTPS through rustls or openssl.\nHigh performance through hyper.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "p1-19",
+      "source": "docs.rs",
+      "url": "https://docs.rs/axum-server/latest/axum_server/",
+      "claim": "El ejemplo de axum-server usa el runtime Tokio mediante `#[tokio::main]`.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "stack-matrix-2025-2026",
+      "published_at": "",
+      "quote": "#[tokio::main]\nasync fn main() {",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "p1-20",
+      "source": "docs.rs",
+      "url": "https://docs.rs/crate/hyper-rustls/latest",
+      "claim": "La versión latest abierta de hyper-rustls es 0.27.10; integra Rustls con hyper, con HTTP/1 activado por defecto y HTTP/2 opcional.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "stack-matrix-2025-2026",
+      "published_at": "",
+      "quote": "http1\nyes\nEnables HTTP/1 support in hyper-util\n\nhttp2\nno\nEnables HTTP/2 support in hyper-util",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "production-http-2025-2026-p1-1",
+      "source": "tokio.rs",
+      "url": "https://tokio.rs/blog/2025-01-01-announcing-axum-0-8-0",
+      "claim": "axum 0.8 se construye sobre tokio, tower y hyper, por lo que no aísla el runtime del stack HTTP.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "production-http-2025-2026",
+      "published_at": "",
+      "quote": "Today, we're happy to announce axum version 0.8. axum is an ergonomic\nand modular web framework built with tokio, tower, and hyper.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "production-http-2025-2026-p1-6",
+      "source": "docs.rs",
+      "url": "https://docs.rs/crate/async-std/latest",
+      "claim": "La documentación de async-std 1.13.2 indica que el proyecto está discontinuado y recomienda smol.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "production-http-2025-2026",
+      "published_at": "",
+      "quote": "async-std has been discontinued; use smol instead",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "production-http-2025-2026-p1-7",
+      "source": "github.com",
+      "url": "https://github.com/TechEmpower/FrameworkBenchmarks/tree/master/frameworks/Rust/tide",
+      "claim": "La implementación Tide de TechEmpower incluye una prueba HTTP plaintext.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "production-http-2025-2026",
+      "published_at": "",
+      "quote": "Test 6\nPlaintext\nhttp://localhost:8080/plaintext",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "production-http-2025-2026-p1-8",
+      "source": "github.com",
+      "url": "https://github.com/http-rs/tide/issues/814",
+      "claim": "El issue propone un parche de Cargo.toml para evaluar el servidor Tide en benchmarks.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "production-http-2025-2026",
+      "published_at": "2021-03-13T04:41:43Z",
+      "quote": "Use this patch to your Cargo.toml.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "production-http-2025-2026-p1-9",
+      "source": "github.com",
+      "url": "https://github.com/tokio-rs/tokio/discussions/7091",
+      "claim": "Un usuario reportó anecdóticamente descargas con reqwest más lentas bajo el runtime multi-thread de Tokio que bajo current-thread.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "production-http-2025-2026",
+      "published_at": "",
+      "quote": "I was working on a project that downloads large files with reqwest when I noticed that the multi threaded runtime was downloading files significantly slower than the current thread runtime.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "production-http-2025-2026-p1-10",
+      "source": "github.com",
+      "url": "https://github.com/tokio-rs/tokio/issues/8240",
+      "claim": "Una propuesta de 2026 sobre AtomicWaker quedó condicionada por requisitos de versión de Rust, sin que el texto abierto mostrara números HTTP.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "production-http-2025-2026",
+      "published_at": "2026-06-30T03:14:21Z",
+      "quote": "The Waker::data and Waker::vtable methods require rustc 1.83, but Tokio currently supports 1.71 and above",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "production-http-2025-2026-p1-11",
+      "source": "github.com",
+      "url": "https://github.com/tokio-rs/tokio/issues/7385",
+      "claim": "Se propuso eliminar barreras lfence en estructuras de cola del runtime de Tokio, sin impacto HTTP medido en el texto abierto.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "production-http-2025-2026",
+      "published_at": "2025-06-05T11:29:42Z",
+      "quote": "Inspired by #7340, not only the lfence in Local<T> can be eliminated, but also the lfence in Steal<T>::len.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "decision-rules-2025-2026-p1-1",
+      "source": "docs.rs",
+      "url": "https://docs.rs/async-std/latest/async_std/",
+      "claim": "La documentación oficial de async-std declara que el crate está discontinuado y recomienda smol.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "decision-rules-2025-2026",
+      "published_at": "",
+      "quote": "async-std has been discontinued; use smol instead",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "decision-rules-2025-2026-p1-2",
+      "source": "github.com",
+      "url": "https://github.com/http-rs/tide/issues/921",
+      "claim": "En abril de 2025 se documentó que Tide recomendaba async-std y que el README pasó a advertir que async-std estaba discontinuado, sugiriendo smol.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "decision-rules-2025-2026",
+      "published_at": "2025-04-21T23:10:50Z",
+      "quote": "Tide recommends using async-std for the async runtime, but recently the README was updated to include a notice stating that async-std is discontinued, with a suggestion to use smol instead.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "decision-rules-2025-2026-p1-3",
+      "source": "docs.rs",
+      "url": "https://docs.rs/criterion/latest/criterion/",
+      "claim": "Criterion se presenta como una biblioteca de microbenchmarks orientada a dar confianza estadística al detectar y estimar mejoras o regresiones de rendimiento.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "decision-rules-2025-2026",
+      "published_at": "",
+      "quote": "This crate is a microbenchmarking library which aims to provide strong\nstatistical confidence in detecting and estimating the size of performance\nimprovements and regressions, while also being easy to use.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "decision-rules-2025-2026-p1-4",
+      "source": "bheisler.github.io",
+      "url": "https://bheisler.github.io/criterion.rs/book/user_guide/advanced_configuration.html",
+      "claim": "La documentación avanzada de Criterion muestra ajustar nivel de significancia y tamaño de muestra, incluyendo un ejemplo con 500 muestras.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "decision-rules-2025-2026",
+      "published_at": "",
+      "quote": "group.significance_level(0.1).sample_size(500);",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "decision-rules-2025-2026-p1-5",
+      "source": "www.rfc-editor.org",
+      "url": "https://www.rfc-editor.org/info/rfc2544/",
+      "claim": "Como patrón de metodología de benchmarking, RFC 2544 exige incluir la versión exacta del software y la configuración exacta usada en las pruebas.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "decision-rules-2025-2026",
+      "published_at": "1999",
+      "quote": "The specific version of the software and the exact DUT configuration, including\n   what functions are disabled, used during the tests MUST be included\n   as part of the report of the results.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "decision-rules-2025-2026-p1-6",
+      "source": "www.rfc-editor.org",
+      "url": "https://www.rfc-editor.org/info/rfc2544/",
+      "claim": "RFC 2544 indica que la evaluación de datos de benchmark requiere entender repetibilidad, varianza y significancia estadística con pocas pruebas.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "decision-rules-2025-2026",
+      "published_at": "1999",
+      "quote": "Furthermore, selection of the tests to be run\n  and evaluation of the test data must be done with an understanding of\n  generally accepted testing practices regarding repeatability,\n  variance and statistical significance of small numbers of trials.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "decision-rules-2025-2026-p1-7",
+      "source": "github.com",
+      "url": "https://github.com/TechEmpower/FrameworkBenchmarks/wiki/Project-Information-Framework-Tests-Overview",
+      "claim": "TechEmpower Framework Benchmarks declara que cada tipo de test tiene requisitos y especificaciones propias.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "decision-rules-2025-2026",
+      "published_at": "",
+      "quote": "Each test type has their own requirements and specifications. Visit their sections for more details and complete requirements.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "decision-rules-2025-2026-p1-8",
+      "source": "docs.rs",
+      "url": "https://docs.rs/tokio/latest/tokio/runtime/index.html",
+      "claim": "La documentación oficial de Tokio describe que aplicaciones asíncronas requieren soporte de runtime.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "decision-rules-2025-2026",
+      "published_at": "",
+      "quote": "Unlike other Rust programs, asynchronous applications require runtime\nsupport.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "decision-rules-2025-2026-p1-9",
+      "source": "github.com",
+      "url": "https://github.com/tokio-rs/axum",
+      "claim": "El repositorio oficial describe axum como una biblioteca HTTP de routing y manejo de solicitudes.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "decision-rules-2025-2026",
+      "published_at": "",
+      "quote": "axum is an HTTP routing and request-handling library that focuses on ergonomics and modularity.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "decision-rules-2025-2026-p1-10",
+      "source": "github.com",
+      "url": "https://github.com/HdrHistogram/HdrHistogram/issues/134",
+      "claim": "La discusión técnica de HdrHistogram describe que medir latencia bajo carga puede requerir corrección por coordinated omission.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "decision-rules-2025-2026",
+      "published_at": "2017-12-01T08:52:13Z",
+      "quote": "CO_service_time is measured by a load generator vs a service with a single initial big outlier and without accounting for CO omission on the samples, while CO_patched_service_time is the same but using Histogram::recordValueWithExpectedInterval with the expected rate of the load generator.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "blocked-sources-retry-p1-1",
+      "source": "github.com",
+      "url": "https://github.com/deepu105/concurrency-benchmarks",
+      "claim": "El repo de deepu105 indica que sus benchmarks se ejecutan con wrk y drill.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "blocked-sources-retry",
+      "published_at": "",
+      "quote": "The benchmarks are run using wrk and drill.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "blocked-sources-retry-p1-2",
+      "source": "http-arena.com",
+      "url": "https://http-arena.com/",
+      "claim": "HttpArena presenta un ranking compuesto normalizado perfiles HTTP/1.1.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "blocked-sources-retry",
+      "published_at": "2026-11-30",
+      "quote": "Normalized score summed across all HTTP/1.1 profiles (each profile worth its weight × 1,000 to its leader in the full field, so filtering does not change the numbers), per framework type. Higher is better.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "blocked-sources-retry-p1-3",
+      "source": "http-arena.com",
+      "url": "https://http-arena.com/frameworks/tokio/",
+      "claim": "La entrada de Tokio en HttpArena usa un servidor HTTP/1.1 mínimo sobre tokio puro, sin framework HTTP, con parser propio, keep-alive, pipelining, un runtime current-thread por núcleo y SO_REUSEPORT.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "blocked-sources-retry",
+      "published_at": "2026-11-30",
+      "quote": "Minimal HTTP/1.1 server on raw tokio — no HTTP framework. A hand-rolled request parser (request line, headers, Content-Length + chunked bodies, keep-alive, pipelining, fragmented reads) on a tokio TcpStream, with one current-thread runtime per core and SO_REUSEPORT.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "blocked-sources-retry-p1-4",
+      "source": "http-arena.com",
+      "url": "https://http-arena.com/docs/",
+      "claim": "La documentación de HttpArena cubre metodología, perfiles y generadores de carga.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "blocked-sources-retry",
+      "published_at": "2026-11-08",
+      "quote": "Learn how HttpArena benchmarks work, what each test profile measures, and how the load generators drive traffic.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "blocked-sources-retry-p1-5",
+      "source": "http-arena.com",
+      "url": "https://http-arena.com/docs/running-locally/configuration/",
+      "claim": "La configuración por defecto de HttpArena usa duración de 5s y 3 iteraciones, con mejor resultado.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "blocked-sources-retry",
+      "published_at": "2026-11-30",
+      "quote": "DURATION5sLoad-test duration per run (-d/-D passed through to the tool).RUNS3Measurement iterations per (profile, connection count). Best wins.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "blocked-sources-retry-p1-6",
+      "source": "http-arena.com",
+      "url": "https://http-arena.com/docs/running-locally/configuration/",
+      "claim": "Los perfiles de HttpArena permiten configurar pipelining y reconexión o keep-alive.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "blocked-sources-retry",
+      "published_at": "2026-11-30",
+      "quote": "pipeline - gcannon -p value. 1 = sequential, 16 = pipelined.req_per_conn - gcannon -r value. 0 = keep-alive forever; a positive number forces reconnect every N requests (exercises the accept path).",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "blocked-sources-retry-p1-7",
+      "source": "sharkbench.dev",
+      "url": "https://sharkbench.dev/web/rust",
+      "claim": "El benchmark web de Rust de Sharkbench mide concurrent HTTP requests, I/O y JSON de/serialización.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "blocked-sources-retry",
+      "published_at": "2026-11-27",
+      "quote": "This benchmark tests how fast a framework can perform concurrent HTTP requests, I/O operations, and JSON de/serialization.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "blocked-sources-retry-p1-8",
+      "source": "sharkbench.dev",
+      "url": "https://sharkbench.dev/web/rust-hyper",
+      "claim": "Sharkbench describe Hyper como implementación HTTP de bajo nivel y base de frameworks como Axum y Warp.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "blocked-sources-retry",
+      "published_at": "2026-11-27",
+      "quote": "Hyper is a fast and low-level HTTP implementation in Rust that serves as the foundation for higher-level frameworks like Axum and Warp.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "blocked-sources-retry-p1-9",
+      "source": "github.com",
+      "url": "https://github.com/sharkbench/sharkbench",
+      "claim": "Sharkbench limita los benchmarks web a 1 núcleo equivalente mediante Docker para no favorecer frameworks single-threaded.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "blocked-sources-retry",
+      "published_at": "",
+      "quote": "Using Docker, we are limiting the CPU usage to 1 core equivalent to not put single-threaded frameworks at a disadvantage.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "blocked-sources-retry-p1-10",
+      "source": "github.com",
+      "url": "https://github.com/sharkbench/sharkbench/tree/main/benchmark/web/rust",
+      "claim": "El directorio abierto de benchmarks Rust web lista variantes de actix, axum, hyper, rama y rocket; no lista async-std en el texto devuelto.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "blocked-sources-retry",
+      "published_at": "",
+      "quote": "actix-4-rust-1.98.1actix-4-rust-1.98.1axum-0.8.9-rust-1.98.1axum-0.8.9-rust-1.98.1hyper-1-rust-1.98.1hyper-1-rust-1.98.1rama-0.4-rust-1.98.1rama-0.4-rust-1.98.1rocket-0.5-rust-1.98.1rocket-0.5-rust-1.98.1",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "no-difference-cases-2025-2026-p1-1",
+      "source": "github.com",
+      "url": "https://github.com/yar999/minihttp",
+      "claim": "El repo documenta un mismo benchmark HTTP plaintext con brazos async-std y Tokio y carga wrk de 10 s con 50 conexiones; el README abierto no reporta resultados, latencias p50/p95/p99, versiones exactas ni intervalos de confianza, por lo que es 'no medición publicada', no 'sin diferencia'.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "no-difference-cases-2025-2026",
+      "published_at": "",
+      "quote": "This benchmark compares the performance of async runtimes at serving HTTP.\nUsage\nStart an async-std or tokio server by running one of the following two\ncommands:\n\ncargo run --release --example async-std\ncargo run --release --example tokio\n\nStart a benchmark by using either autocannon or wrk:\n\nautocannon 0.0.0.0:8080/plaintext\nwrk -t1 -c50 -d10 http://0.0.0.0:8080/plaintext",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "no-difference-cases-2025-2026-p1-2",
+      "source": "github.com",
+      "url": "https://github.com/e-ivkov/async-runtimes-cmp/",
+      "claim": "El resumen del repo afirma rendimiento aproximadamente igual entre Tokio y async_std en sus casos, pero el texto abierto no establece servidor HTTP, versiones, duración/repeticiones ni prueba estadística; no cumple el criterio de paridad verificable.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "no-difference-cases-2025-2026",
+      "published_at": "",
+      "quote": "Tokio, async_std and async_std + futures have roughly the same performance in the presented test cases.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "no-difference-cases-2025-2026-p1-3",
+      "source": "zenoh.io",
+      "url": "https://zenoh.io/blog/2022-04-14-rust-async-eval/",
+      "claim": "La evaluación de Zenoh encontró async_std y smol cercanos a la librería estándar, mientras Tokio mostraba una limitación temprana de latencia; es evidencia de diferencia en ping-pong TCP/UDP de 2022, no un caso HTTP 2025-2026 ni una prueba de equivalencia.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "no-difference-cases-2025-2026",
+      "published_at": "2022-04-14T00:00:00Z",
+      "quote": "Our evaluation shows async_std and smol are quite close to the standard library and outperform it on some workloads. On the other hand, Tokio seems to reach very soon its limit ~18µs with 100 msg/s and it shows no differences between TCP and UDP.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "no-difference-cases-2025-2026-p1-4",
+      "source": "youtube.com",
+      "url": "https://www.youtube.com/watch?v=7EEj-K3fWwA",
+      "claim": "Existe una charla centrada en optimizar Warp/Tokio para igualar Tide/async-std, pero el texto abierto solo devolvió título y metadatos; quedan sin comprobar métricas, versión, carga, duración y estadística.",
+      "evidence_level": "transcript",
+      "party_evidence": false,
+      "piece_id": "no-difference-cases-2025-2026",
+      "published_at": "",
+      "quote": "## Web api benchmarking: Optimizing Warp/Tokio to match Tide/async-std",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "no-difference-cases-2025-2026-p1-5",
+      "source": "youtube.com",
+      "url": "https://www.youtube.com/watch?v=fdJ0DjWFfEQ",
+      "claim": "Existe una charla sobre Tokio frente a async-std, pero el texto abierto solo devolvió el título; no aporta cifras ni parámetros verificables para un caso HTTP.",
+      "evidence_level": "transcript",
+      "party_evidence": false,
+      "piece_id": "no-difference-cases-2025-2026",
+      "published_at": "",
+      "quote": "## Rust: Exploring the Tokio vs async-std performance #2",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "no-difference-cases-2025-2026-p1-6",
+      "source": "web-frameworks-benchmark.vercel.app",
+      "url": "https://web-frameworks-benchmark.vercel.app/frameworks/rust/tide/",
+      "claim": "El benchmark reporta RPS y P50 para Tide 0.16 a concurrencia 64, pero es un único brazo de framework y no compara el efecto del runtime Tokio frente a async-std.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "no-difference-cases-2025-2026",
+      "published_at": "",
+      "quote": "tide 0.16 is a rust web framework. At concurrency 64 it serves 55 064 requests per second with a P50 latency of 14.16 ms",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "method-audit-2025-2026-p1-1",
+      "source": "github.com",
+      "url": "https://github.com/yar999/minihttp",
+      "claim": "Candidato más cercano: benchmark HTTP que compara runtimes y usa wrk -t1 -c50 -d10 sobre /plaintext; la página abierta no publica resultados, versiones ni p50/p95/p99.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "method-audit-2025-2026",
+      "published_at": "",
+      "quote": "This benchmark compares the performance of async runtimes at serving HTTP.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "method-audit-2025-2026-p1-2",
+      "source": "github.com",
+      "url": "https://github.com/llebout/hyper-async-std",
+      "claim": "La integración Hyper sobre async-std revisada solo cubre cliente HTTP y no servidor, por lo que no sirve para comparar servidores HTTP Tokio frente a async-std con el mismo stack.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "method-audit-2025-2026",
+      "published_at": "",
+      "quote": "Only the HTTP client of hyper is currently supported, implementing HTTP server support has yet to be implemented and help would be appreciated on this.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "method-audit-2025-2026-p1-3",
+      "source": "raw.githubusercontent.com",
+      "url": "https://raw.githubusercontent.com/async-rs/async-std-hyper/master/README.md",
+      "claim": "El ejemplo para ejecutar Hyper en async-std añade tokio como dependencia, por lo que no aísla solo el runtime.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "method-audit-2025-2026",
+      "published_at": "",
+      "quote": "Add `async-std`, `hyper`, and `tokio`",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "method-audit-2025-2026-p1-5",
+      "source": "github.com",
+      "url": "https://github.com/async-rs/async-std/releases",
+      "claim": "La página de releases reitera la discontinuación oficial de async-std y recomienda migrar a smol.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "method-audit-2025-2026",
+      "published_at": "",
+      "quote": "async-std has officially been discontinued. We recommend that all users and libraries migrate to the excellent smol project.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "method-audit-2025-2026-p1-6",
+      "source": "async.rs",
+      "url": "https://async.rs/blog/stop-worrying-about-blocking-the-new-async-std-runtime/",
+      "claim": "El scheduler descrito en la entrada oficial no se fusionó; no debe considerarse comportamiento del runtime publicado.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "method-audit-2025-2026",
+      "published_at": "",
+      "quote": "Note: This blog post describes a proposed scheduler for async-std that did not end up being merged for several reasons.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "method-audit-2025-2026-p1-7",
+      "source": "github.com",
+      "url": "https://github.com/http-rs/tide/issues/814",
+      "claim": "La discusión de Tide propone un parche de Cargo.toml en una incidencia sobre rendimiento en benchmarks; TCP_NODELAY debe fijarse en futuras comparaciones HTTP.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "method-audit-2025-2026",
+      "published_at": "2021-03-13T04:41:43Z",
+      "quote": "try this. Use this patch to your Cargo.toml.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "method-audit-2025-2026-p1-8",
+      "source": "github.com",
+      "url": "https://github.com/e-ivkov/async-runtimes-cmp",
+      "claim": "Se reporta rendimiento aproximadamente igual entre Tokio y async_std en los casos presentados, pero no son benchmarks HTTP 2025-2026.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "method-audit-2025-2026",
+      "published_at": "",
+      "quote": "Tokio, async_std and async_std + futures have roughly the same performance in the presented test cases.",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "method-audit-2025-2026-p1-9",
+      "source": "github.com",
+      "url": "https://github.com/tokio-rs/tokio-minihttp/pull/31",
+      "claim": "En una revisión de tokio-minihttp no se pudo confirmar al 100% una diferencia de rendimiento; no es comparación Tokio frente a async-std.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "method-audit-2025-2026",
+      "published_at": "",
+      "quote": "Are you able to verify that this makes a performance difference?",
+      "status": {
+        "state": "verified"
+      }
+    },
+    {
+      "id": "method-audit-2025-2026-p1-10",
+      "source": "www.phenomic.io",
+      "url": "https://www.phenomic.io/tokio-vs-async-std-choosing-a-rust-async-runtime/",
+      "claim": "Guía con fecha futura respecto a 2026-08-12 que afirma discontinuación en fecha concreta y recomienda Tokio; no aporta medición de rendimiento.",
+      "evidence_level": "full",
+      "party_evidence": false,
+      "piece_id": "method-audit-2025-2026",
+      "published_at": "2026-11-14T23:28:00+00:00",
+      "quote": "The async-std project was officially discontinued on March 1, 2025, and its maintainers pointed users to smol, a lighter runtime with a different API.",
+      "status": {
+        "state": "verified"
+      }
+    }
+  ],
+  "unverified": [
+    {
+      "id": "production-http-2025-2026-p1-2",
+      "source": "raw.githubusercontent.com",
+      "url": "https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md",
+      "claim": "Tokio 1.44.0 cambió `from_std` en sockets para panicar si se proporciona un socket bloqueante.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "production-http-2025-2026",
+      "published_at": "2025-03-07",
+      "quote": "This release changes the `from_std` method on sockets to panic if a blocking\nsocket is provided.",
+      "status": {
+        "state": "failed",
+        "reason": "`quote` no aparece en `text` al reabrir la fuente"
+      }
+    },
+    {
+      "id": "production-http-2025-2026-p1-3",
+      "source": "raw.githubusercontent.com",
+      "url": "https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md",
+      "claim": "Tokio 1.45.0 estabilizó métricas internas del worker del runtime.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "production-http-2025-2026",
+      "published_at": "2025-05-05",
+      "quote": "metrics: stabilize `worker_total_busy_duration`, `worker_park_count`, and\n  `worker_unpark_count` ([#6899], [#7276])",
+      "status": {
+        "state": "failed",
+        "reason": "`quote` no aparece en `text` al reabrir la fuente"
+      }
+    },
+    {
+      "id": "production-http-2025-2026-p1-4",
+      "source": "raw.githubusercontent.com",
+      "url": "https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md",
+      "claim": "Tokio 1.46.0 corrigió un error de `TcpStream::shutdown` en macOS.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "production-http-2025-2026",
+      "published_at": "2025-07-02",
+      "quote": "net: fixed `TcpStream::shutdown` incorrectly returning an error on macOS ([#7290])",
+      "status": {
+        "state": "failed",
+        "reason": "`quote` no aparece en `text` al reabrir la fuente"
+      }
+    },
+    {
+      "id": "production-http-2025-2026-p1-5",
+      "source": "raw.githubusercontent.com",
+      "url": "https://raw.githubusercontent.com/tokio-rs/tokio/master/tokio/CHANGELOG.md",
+      "claim": "Tokio 1.47.0 añadió APIs de cooperative scheduling.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "production-http-2025-2026",
+      "published_at": "2025-07-25",
+      "quote": "This release adds `poll_proceed` and `cooperative` to the `coop` module for\ncooperative scheduling",
+      "status": {
+        "state": "failed",
+        "reason": "`quote` no aparece en `text` al reabrir la fuente"
+      }
+    },
+    {
+      "id": "method-audit-2025-2026-p1-4",
+      "source": "raw.githubusercontent.com",
+      "url": "https://raw.githubusercontent.com/async-rs/async-std/main/README.md",
+      "claim": "async-std está discontinuado y se recomienda migrar a smol; esto afecta la recomendación de mantenimiento, no la prueba de rendimiento HTTP.",
+      "evidence_level": "full",
+      "party_evidence": true,
+      "piece_id": "method-audit-2025-2026",
+      "published_at": "",
+      "quote": "async-std has been discontinued; use smol instead",
+      "status": {
+        "state": "failed",
+        "reason": "`quote` no aparece en `text` al reabrir la fuente"
+      }
+    }
+  ],
+  "blocked": [],
+  "rounds": 3,
+  "usage": {
+    "by_role": {
+      "integrar": {
+        "cached": 35264,
+        "calls": 2,
+        "completion": 36914,
+        "est_cost_usd": 0.18158200000000002,
+        "model": "workbuddy-ai/hy4flash-free",
+        "preamble_est": 1674,
+        "prompt": 60374
+      },
+      "verifier": {
+        "cached": 0,
+        "calls": 1,
+        "completion": 4164,
+        "est_cost_usd": 0.032472,
+        "model": "kiro/claude-haiku-5.5",
+        "preamble_est": 660,
+        "prompt": 19770
+      }
+    },
+    "cache_hit_pct": 44.0,
+    "cached": 35264,
+    "completion": 41078,
+    "est_cost_usd": 0.214054,
+    "preamble_est": 2334,
+    "prompt": 80144,
+    "total": 121222
+  }
+}
