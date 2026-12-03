@@ -302,14 +302,49 @@ impl Hook for GuardHook {
                 }
                 HookOutcome::allow()
             }
+            // Small models leak CJK tokens into non-CJK answers; ask once for a clean rewrite.
+            HookEvent::Stop if !ctx.stop_hook_active => {
+                let leaked = ctx.tool_response.as_deref().is_some_and(has_cjk);
+                if leaked && !ctx.prompt.as_deref().is_some_and(has_cjk) {
+                    return HookOutcome::deny(
+                        "tu respuesta mezcla caracteres chinos o japoneses en un texto de otro idioma; reescríbela completa solo en el idioma del encargo, sin cambiar el contenido",
+                    );
+                }
+                HookOutcome::allow()
+            }
             _ => HookOutcome::allow(),
         }
     }
 }
 
+/// CJK ideographs, kana and hangul.
+pub fn has_cjk(s: &str) -> bool {
+    s.chars().any(|c| matches!(c as u32, 0x3040..=0x30FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xAC00..=0xD7AF))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stop_asks_rewrite_once_when_cjk_leaks_into_non_cjk_answer() {
+        let g = GuardHook::new(Vec::<String>::new(), vec![]);
+        let ctx = |resp: &str, prompt: &str, active: bool| HookContext {
+            session_id: "s".into(),
+            cwd: ".".into(),
+            event: HookEvent::Stop,
+            tool_name: None,
+            tool_input: None,
+            tool_response: Some(resp.into()),
+            prompt: Some(prompt.into()),
+            stop_hook_active: active,
+        };
+        let denied = |o: HookOutcome| matches!(o.decision, crate::hooks::HookDecision::Deny(_));
+        assert!(denied(g.on_event(&ctx("El作为 modelo", "explica", false))));
+        assert!(!denied(g.on_event(&ctx("El作为 modelo", "explica", true))));
+        assert!(!denied(g.on_event(&ctx("traduce: 因为", "traduce 因为", false))));
+        assert!(!denied(g.on_event(&ctx("señal ñ é ü — ok", "explica", false))));
+    }
 
     #[test]
     fn rejects_same_verifier_model() {

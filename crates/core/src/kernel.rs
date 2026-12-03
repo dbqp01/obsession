@@ -200,6 +200,7 @@ pub fn run_loop_with_usage(
             let mut stop_ctx = base_ctx(HookEvent::Stop);
             stop_ctx.stop_hook_active = stop_hook_active;
             stop_ctx.tool_response = Some(final_text.clone());
+            stop_ctx.prompt = Some(user_prompt.to_string());
             let stop_out = hooks.fire(stop_ctx);
 
             if let HookDecision::Deny(reason) = stop_out.decision
@@ -322,8 +323,21 @@ pub fn run_loop_with_usage(
         "content": "Se alcanzó el límite de pasos. Sintetiza tu respuesta final con la evidencia ya recogida y señala explícitamente qué quedó sin comprobar."
     }));
     let final_msg = backend.chat_tools(&config.model, &messages, &tool_schemas, ToolChoice::None, usage)?;
-    let final_text = final_msg["content"].as_str().unwrap_or("").to_string();
+    let mut final_text = final_msg["content"].as_str().unwrap_or("").to_string();
     messages.push(final_msg);
+    // Stop hooks still get one say on the forced synthesis (e.g. a leaked-script rewrite), without tools.
+    if !stop_hook_active {
+        let mut stop_ctx = base_ctx(HookEvent::Stop);
+        stop_ctx.tool_response = Some(final_text.clone());
+        stop_ctx.prompt = Some(user_prompt.to_string());
+        if let HookDecision::Deny(reason) = hooks.fire(stop_ctx).decision {
+            on_event(json!({"type": "stop_blocked", "step": config.max_steps, "reason": reason}));
+            messages.push(json!({"role": "user", "content": format!("No cierres todavía: {reason}")}));
+            let again = backend.chat_tools(&config.model, &messages, &tool_schemas, ToolChoice::None, usage)?;
+            final_text = again["content"].as_str().unwrap_or("").to_string();
+            messages.push(again);
+        }
+    }
     on_event(json!({"type": "done", "step": config.max_steps, "budget_wrap_up": true, "usage": usage.json()}));
     Ok(KernelResult {
         final_text,
@@ -410,6 +424,34 @@ mod tests {
         // Verify Stop hook fired and blocked once
         assert!(events.iter().any(|e| e["type"] == "stop_blocked"));
 
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn forced_synthesis_at_max_steps_still_gets_one_cjk_rewrite() {
+        let tmp = std::env::temp_dir().join(format!("obsession-cjk-{}", std::process::id()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(tmp.join("f.txt"), "x").unwrap();
+        let backend = FakeBackend(Mutex::new(vec![
+            json!({"role": "assistant", "content": null, "tool_calls": [{
+                "id": "c1", "type": "function",
+                "function": {"name": "Read", "arguments": "{\"path\":\"f.txt\"}"}
+            }]}),
+            json!({"role": "assistant", "content": "quedó en部分"}),
+            json!({"role": "assistant", "content": "quedó en parte"}),
+        ]));
+        let mut toolbox = ToolBox::with_builtins(&tmp);
+        let mut hooks = HookRegistry::new();
+        hooks.add(guards::GuardHook::new(Vec::<String>::new(), vec![]));
+        let cfg = KernelConfig {
+            session_id: "cjk".into(),
+            cwd: tmp.to_string_lossy().into_owned(),
+            model: "fake".into(),
+            system_prompt: "s".into(),
+            max_steps: 1,
+        };
+        let res = run_loop(&backend, &mut toolbox, &hooks, &cfg, "lee f.txt", |_| {}, |_, _| true).unwrap();
+        assert_eq!(res.final_text, "quedó en parte");
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

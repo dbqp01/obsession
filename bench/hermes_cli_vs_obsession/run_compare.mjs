@@ -1,4 +1,5 @@
-// Blind head-to-head CLI benchmark: `obsession run` vs `hermes chat --ignore-user-config --ignore-rules` (Hermes Base)
+// Blind head-to-head CLI benchmark: `obsession run` vs Hermes Base (`hermes chat --ignore-user-config --ignore-rules`)
+// and vs opencode as shipped (`opencode run --pure --auto`, isolated XDG home, Magpie provider only).
 // Supports ONLY_IDS (e.g. "c1,c5") and MODELS to patch/re-run specific tasks into results.json cleanly.
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -113,7 +114,40 @@ async function runHermesCli(model, task) {
   };
 }
 
-async function judgePair(task, obsResp, hermResp, idx) {
+// The npm shim is a .cmd; spawning the bundled .exe avoids cmd.exe re-parsing the prompt.
+const OPENCODE_BIN = process.env.OPENCODE_BIN
+  || resolve(process.env.APPDATA || '', 'npm/node_modules/opencode-ai/bin/opencode.exe');
+const OPENCODE_HOME = resolve(ROOT, 'runs/opencode-home');
+const OPENCODE_ENV = {
+  ...process.env,
+  XDG_DATA_HOME: resolve(OPENCODE_HOME, 'data'),
+  XDG_CONFIG_HOME: resolve(OPENCODE_HOME, 'config'),
+  XDG_STATE_HOME: resolve(OPENCODE_HOME, 'state'),
+  XDG_CACHE_HOME: resolve(OPENCODE_HOME, 'cache'),
+  OPENCODE_CONFIG: resolve(__dir, 'opencode/opencode.json'),
+};
+
+async function runOpencodeCli(model, task) {
+  const r = await spawnBuffered(
+    OPENCODE_BIN,
+    ['run', '--pure', '--auto', '--format', 'json', '-m', `magpie/${model}`, task.prompt],
+    { cwd: ROOT, env: OPENCODE_ENV, timeoutMs: 240000 },
+  );
+  const events = r.stdout.split(/\r?\n/).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+  const content = events.filter((e) => e.type === 'text').map((e) => e.part?.text || '').join('\n').trim();
+  return {
+    ok: !r.timedOut && r.code === 0 && content.length > 50,
+    exit_code: r.code,
+    timed_out: r.timedOut,
+    content,
+    latency_ms: r.ms,
+    steps: events.filter((e) => e.type === 'step_start').length,
+    tool_calls: events.filter((e) => e.type === 'tool_use').length,
+    error: r.code !== 0 || r.timedOut ? r.stderr.trim().slice(-250) : undefined,
+  };
+}
+
+async function judgePair(task, obsResp, hermResp, idx, rival = 'hermes') {
   const obsIsA = idx % 2 === 0;
   const A = obsIsA ? obsResp : hermResp;
   const B = obsIsA ? hermResp : obsResp;
@@ -151,8 +185,8 @@ Responde ÚNICAMENTE JSON válido:
     try { parsed = JSON.parse(txt.slice(s, e + 1)); } catch {}
   }
   let winner = 'tie';
-  if (parsed.winner === 'A') winner = obsIsA ? 'obsession' : 'hermes';
-  else if (parsed.winner === 'B') winner = obsIsA ? 'hermes' : 'obsession';
+  if (parsed.winner === 'A') winner = obsIsA ? 'obsession' : rival;
+  else if (parsed.winner === 'B') winner = obsIsA ? rival : 'obsession';
   return {
     obsIsA,
     winner,
@@ -174,12 +208,21 @@ function buildModelSummary(model, modelRuns) {
     avg_hermes_score: +(modelRuns.reduce((a, r) => a + (r.judge.hermesScore || 0), 0) / modelRuns.length).toFixed(2),
     avg_obs_ms: Math.round(modelRuns.reduce((a, r) => a + r.obsession.latency_ms, 0) / modelRuns.length),
     avg_hermes_ms: Math.round(modelRuns.reduce((a, r) => a + r.hermes.latency_ms, 0) / modelRuns.length),
+    ...(modelRuns.every((r) => r.judge_opencode) && {
+      vs_opencode_obsession_wins: modelRuns.filter((r) => r.judge_opencode.winner === 'obsession').length,
+      opencode_wins: modelRuns.filter((r) => r.judge_opencode.winner === 'opencode').length,
+      vs_opencode_ties: modelRuns.filter((r) => r.judge_opencode.winner === 'tie').length,
+      opencode_ok: modelRuns.filter((r) => r.opencode.ok).length,
+      avg_obs_score_vs_opencode: +(modelRuns.reduce((a, r) => a + (r.judge_opencode.obsScore || 0), 0) / modelRuns.length).toFixed(2),
+      avg_opencode_score: +(modelRuns.reduce((a, r) => a + (r.judge_opencode.hermesScore || 0), 0) / modelRuns.length).toFixed(2),
+      avg_opencode_ms: Math.round(modelRuns.reduce((a, r) => a + r.opencode.latency_ms, 0) / modelRuns.length),
+    }),
   };
 }
 
 async function main() {
   const tasks = JSON.parse(readFileSync(resolve(__dir, 'tasks.json'), 'utf8'));
-  const outPath = resolve(__dir, 'results.json');
+  const outPath = resolve(__dir, process.env.OUT || 'results.json');
   const prev = ONLY_IDS && existsSync(outPath) ? JSON.parse(readFileSync(outPath, 'utf8')) : null;
   const byModel = new Map((prev?.results || []).map((entry) => [entry.summary.model, entry]));
 
@@ -198,27 +241,29 @@ async function main() {
       }
 
       console.log(`\n[${i + 1}/${tasks.length}] ${task.id} (${task.category})`);
-      const [obs, herm] = await Promise.all([
+      const [obs, herm, oc] = await Promise.all([
         runObsessionCli(model, task),
         runHermesCli(model, task),
+        runOpencodeCli(model, task),
       ]);
-      console.log(`  obsession: ok=${obs.ok} exit=${obs.exit_code} chars=${obs.content.length} ms=${obs.latency_ms} steps=${obs.steps} tools=${obs.tool_calls}`);
-      console.log(`  hermes:    ok=${herm.ok} exit=${herm.exit_code} chars=${herm.content.length} ms=${herm.latency_ms}${herm.error ? ' err=' + herm.error.slice(0, 100) : ''}`);
-
-      let judge = null;
-      if (obs.ok && herm.ok) {
-        judge = await judgePair(task, obs.content, herm.content, i);
-        console.log(`  judge:     ${judge.winner} (obs=${judge.obsScore}, hermes=${judge.hermesScore}) -> ${judge.reason}`);
-      } else {
-        judge = {
-          winner: obs.ok && !herm.ok ? 'obsession' : !obs.ok && herm.ok ? 'hermes' : 'tie',
-          obsScore: obs.ok ? 4 : 0,
-          hermesScore: herm.ok ? 4 : 0,
-          reason: `uno o ambos CLI fallaron (obs.ok=${obs.ok}, hermes.ok=${herm.ok})`,
-        };
-        console.log(`  judge:     ${judge.winner} -> ${judge.reason}`);
+      for (const [name, r] of [['obsession', obs], ['hermes', herm], ['opencode', oc]]) {
+        console.log(`  ${name.padEnd(9)}: ok=${r.ok} exit=${r.exit_code} chars=${r.content.length} ms=${r.latency_ms}${r.error ? ' err=' + r.error.slice(0, 100) : ''}`);
       }
-      modelRuns.push({ task, obsession: obs, hermes: herm, judge });
+      const judgeVs = async (rival, rr) => {
+        const j = obs.ok && rr.ok
+          ? await judgePair(task, obs.content, rr.content, i, rival)
+          : {
+              winner: obs.ok && !rr.ok ? 'obsession' : !obs.ok && rr.ok ? rival : 'tie',
+              obsScore: obs.ok ? 4 : 0,
+              hermesScore: rr.ok ? 4 : 0,
+              reason: `uno o ambos CLI fallaron (obs.ok=${obs.ok}, ${rival}.ok=${rr.ok})`,
+            };
+        console.log(`  judge vs ${rival}: ${j.winner} (obs=${j.obsScore}, ${rival}=${j.hermesScore}) -> ${j.reason}`);
+        return j;
+      };
+      const judge = await judgeVs('hermes', herm);
+      const judge_opencode = await judgeVs('opencode', oc);
+      modelRuns.push({ task, obsession: obs, hermes: herm, opencode: oc, judge, judge_opencode });
     }
 
     const summary = buildModelSummary(model, modelRuns);
