@@ -45,7 +45,21 @@ cargo run -p obsession -- bench --oficio investigar
 node gui/server.mjs   # http://localhost:7777
 ```
 
-Research runs use SearXNG at `http://127.0.0.1:8888` (or `SEARXNG_URL`). Without it, a run reports the block instead of inventing. Bring your own model keys with `obsession provider add` and `obsession key set`.
+Research runs use SearXNG at `http://127.0.0.1:8888` (or `SEARXNG_URL`); `SEARCH_PROVIDER=tavily` with `TAVILY_API_KEY` also works. Without a search backend, a run reports the block instead of inventing.
+
+### Bring your own model (BYOK)
+
+Plain model names (`hy4flash`, `deepseek-v4.1-flash`, …) go to a local OpenAI-compatible gateway at `OBSESSION_GATEWAY_URL` (default `http://127.0.0.1:3425/v1`); a `models.json` in the data dir (`%LOCALAPPDATA%\Obsession`) maps those names to the gateway's own ids.
+
+To use a provider directly, register it once and store its key:
+
+```bash
+obsession provider add deepseek https://api.deepseek.com/v1
+obsession key set deepseek          # sealed with DPAPI; only this Windows user can read it
+obsession run --model byok:deepseek/deepseek-chat "…"
+```
+
+`byok:<provider>/<model>` routes to that provider; the key never goes in the URL or the repo. Oficio roles are set in `oficios/<id>/obsession-package.json` and accept the same syntax. On systems without DPAPI, set `OBSESSION_KEY_<PROVIDER>` (for example `OBSESSION_KEY_DEEPSEEK`) instead. Provider URLs must be https, plain http only to localhost.
 
 ## Written first, in Kiro
 
