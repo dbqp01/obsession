@@ -24,3 +24,5 @@ bench/hermes_cli_vs_obsession/results-3arm-*.json
 .claude/
 .hallmark/
 gui/.hallmark/
+
+video/
