@@ -1,7 +1,7 @@
 {
   "name": "investigar",
   "version": "0.1.0",
-  "description": "Oficio de investigar: deep research en volumen con perspectivas contrarias, citas reabiertas por capas y verificación independiente.",
+  "description": "Deep research in volume: contrary perspectives, every citation reopened and an independent verifier.",
   "experts": ["experts/carril.md"],
   "skills": ["skills/citar/SKILL.md"],
   "mcp_servers": {
