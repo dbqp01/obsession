@@ -28,10 +28,10 @@
     ],
     "verdict_schema": "verdict.schema.json",
     "roles": {
-      "worker": "workbuddy-ai/hy4flash-free",
-      "planner": "workbuddy-ai/hy4flash-free",
-      "judge": "kiro/claude-haiku-5.5",
-      "verifier": "kiro/claude-haiku-5.5"
+      "worker": "hy4flash",
+      "planner": "hy4flash",
+      "judge": "claude-haiku-5.5",
+      "verifier": "claude-haiku-5.5"
     },
     "max_rounds": 3,
     "tasks": {

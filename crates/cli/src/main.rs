@@ -340,7 +340,7 @@ fn cmd_hooks() -> Result<(), String> {
 }
 
 fn cmd_run(args: &[String]) -> Result<(), String> {
-    let mut model = std::env::var("OBSESSION_MAIN").unwrap_or_else(|_| "workbuddy-ai/hy4flash-free".into());
+    let mut model = std::env::var("OBSESSION_MAIN").unwrap_or_else(|_| "hy4flash".into());
     let mut max_steps: usize = 20;
     let mut prompt_parts = Vec::new();
     let mut i = 0;

@@ -130,9 +130,9 @@ mod tests {
     #[test]
     fn aggregates_by_role_and_estimates_cost() {
         let ledger = Ledger::new();
-        ledger.record("worker", "kiro/claude-haiku-4.5", 10_000, 1_000, 8_000, 500);
-        ledger.record("worker", "kiro/claude-haiku-4.5", 10_000, 1_000, 9_000, 500);
-        ledger.record("verifier", "kiro/gemini-2.5-pro", 5_000, 500, 0, 200);
+        ledger.record("worker", "claude-haiku-4.5", 10_000, 1_000, 8_000, 500);
+        ledger.record("worker", "claude-haiku-4.5", 10_000, 1_000, 9_000, 500);
+        ledger.record("verifier", "gemini-2.5-pro", 5_000, 500, 0, 200);
 
         let s = ledger.summary();
         assert_eq!(s["prompt"], 25_000);

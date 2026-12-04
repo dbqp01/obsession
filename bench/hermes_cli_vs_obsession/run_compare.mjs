@@ -1,17 +1,21 @@
 // Blind head-to-head CLI benchmark: `obsession run` vs Hermes Base (`hermes chat --ignore-user-config --ignore-rules`)
-// and vs opencode as shipped (`opencode run --pure --auto`, isolated XDG home, Magpie provider only).
+// and vs opencode as shipped (`opencode run --pure --auto`, isolated XDG home, the local gateway as its only provider).
 // Supports ONLY_IDS (e.g. "c1,c5") and MODELS to patch/re-run specific tasks into results.json cleanly.
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dir, '../..');
-const MAGPIE_URL = process.env.MAGPIE_URL || 'http://127.0.0.1:3425/v1';
+const GATEWAY_URL = process.env.OBSESSION_GATEWAY_URL || 'http://127.0.0.1:3425/v1';
+// Plain model names map to gateway ids through the same untracked models.json the kernel reads.
+const DATA_DIR = process.env.OBSESSION_DATA_DIR || join(process.env.LOCALAPPDATA || join(process.env.HOME || '', '.local/share'), 'Obsession');
+const ALIASES = existsSync(join(DATA_DIR, 'models.json')) ? JSON.parse(readFileSync(join(DATA_DIR, 'models.json'), 'utf8')) : {};
+const gatewayId = (m) => ALIASES[m] || m;
 const OBSESSION_BIN = resolve(ROOT, 'target/debug/obsession.exe');
-const JUDGE_MODEL = process.env.JUDGE_MODEL || 'kiro/claude-haiku-5.5';
-const MODELS = (process.env.MODELS || 'workbuddy-ai/hy4flash-free,workbuddy-ai/deepseek-v4.1-flash')
+const JUDGE_MODEL = process.env.JUDGE_MODEL || 'claude-haiku-5.5';
+const MODELS = (process.env.MODELS || 'hy4flash,deepseek-v4.1-flash')
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean);
@@ -61,7 +65,7 @@ async function runObsessionCli(model, task) {
   const r = await spawnBuffered(
     OBSESSION_BIN,
     ['run', '--model', model, '--max-steps', maxSteps, task.prompt],
-    { cwd: ROOT, env: { ...process.env, MAGPIE_URL }, timeoutMs: 240000 },
+    { cwd: ROOT, env: { ...process.env, OBSESSION_GATEWAY_URL: GATEWAY_URL }, timeoutMs: 240000 },
   );
   const usageLine = r.stderr.split(/\r?\n/).find((l) => l.startsWith('uso:'));
   let usage = null;
@@ -93,9 +97,9 @@ async function runHermesCli(model, task) {
     '-Q',
     '--format', 'text',
     '--provider', 'custom',
-    '--base-url', MAGPIE_URL,
+    '--base-url', GATEWAY_URL,
     '--api-key', 'dummy',
-    '-m', model,
+    '-m', gatewayId(model),
     '--ignore-user-config',
     '--ignore-rules',
     '--max-turns', maxTurns,
@@ -124,13 +128,20 @@ const OPENCODE_ENV = {
   XDG_CONFIG_HOME: resolve(OPENCODE_HOME, 'config'),
   XDG_STATE_HOME: resolve(OPENCODE_HOME, 'state'),
   XDG_CACHE_HOME: resolve(OPENCODE_HOME, 'cache'),
-  OPENCODE_CONFIG: resolve(__dir, 'opencode/opencode.json'),
+  OPENCODE_CONFIG: resolve(OPENCODE_HOME, 'opencode.json'),
 };
 
 async function runOpencodeCli(model, task) {
+  // opencode keeps the plain name as its model key and sends the gateway id.
+  mkdirSync(OPENCODE_HOME, { recursive: true });
+  writeFileSync(OPENCODE_ENV.OPENCODE_CONFIG, JSON.stringify({
+    $schema: 'https://opencode.ai/config.json',
+    provider: { gateway: { npm: '@ai-sdk/openai-compatible', name: 'Gateway', options: { baseURL: GATEWAY_URL, apiKey: 'dummy' },
+      models: { [model]: { id: gatewayId(model), name: model } } } },
+  }, null, 2));
   const r = await spawnBuffered(
     OPENCODE_BIN,
-    ['run', '--pure', '--auto', '--format', 'json', '-m', `magpie/${model}`, task.prompt],
+    ['run', '--pure', '--auto', '--format', 'json', '-m', `gateway/${model}`, task.prompt],
     { cwd: ROOT, env: OPENCODE_ENV, timeoutMs: 240000 },
   );
   const events = r.stdout.split(/\r?\n/).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
@@ -163,11 +174,11 @@ Evalúa más allá de "accuracy superficial" usando 5 criterios de resultado rea
 Responde ÚNICAMENTE JSON válido:
 {"winner":"A"|"B"|"tie","scores":{"A":1-5,"B":1-5},"reason":"comparación objetiva centrada en utilidad metódica vs fallo"}`;
 
-  const r = await fetch(`${MAGPIE_URL}/chat/completions`, {
+  const r = await fetch(`${GATEWAY_URL}/chat/completions`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: JUDGE_MODEL,
+      model: gatewayId(JUDGE_MODEL),
       messages: [
         { role: 'system', content: sys },
         { role: 'user', content: JSON.stringify({ tarea: task.prompt, respuesta_A: A, respuesta_B: B }) },
@@ -277,7 +288,6 @@ async function main() {
     JSON.stringify(
       {
         timestamp: new Date().toISOString(),
-        magpie_url: MAGPIE_URL,
         judge_model: JUDGE_MODEL,
         results: Array.from(byModel.values()),
       },

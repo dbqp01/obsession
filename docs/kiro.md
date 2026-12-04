@@ -1,0 +1,11 @@
+# How Kiro was used
+
+Obsession was defined in Kiro and built from that definition. I wrote the philosophy, vision and roadmap first (`docs/filosofia.md`, `docs/vision.md`, `docs/roadmap.md`), and Kiro turned them into two specs. The harness spec (`.kiro/specs/harness/`) fixes what the kernel must do without knowing any domain: freeze a contract, run expert pieces, reopen every cited source and check the quote against it in code, and let an independent model verify the draft. The `investigar` spec (`.kiro/specs/oficio-investigar/`) does the same for the research trade. Each spec went requirements, then design, then tasks, and the tasks were checked off as the code landed (commit `95f64c0`).
+
+Steering is where Kiro shaped the code most. `.kiro/steering/obsession.md` is always included and pulls the philosophy, vision and roadmap into every session through `#[[file:...]]` references. It also sets the rules the repo follows: the core never learns a domain, anything non-negotiable becomes a code guard rather than a prompt line, and prompts never say "you are an expert in X". `.kiro/steering/context7.md` makes the agent check current library docs before touching an external API, and `.kiro/settings/mcp.json` wires that MCP server in.
+
+Most of the code itself was written with Claude Code, working from those Kiro specs and that steering. Kiro owned the what and the why: the specs, the tasks and the rules. The coding agent implemented the tasks, and the specs were the reference that each change was checked against. Picking the coding agent per task follows the project's own thesis that the harness matters more than the model. Obsession is itself a harness that holds a cheap model to a spec it cannot argue with.
+
+The benchmark in `bench/hermes_cli_vs_obsession/` measures that thesis. Running the same cheap model, Obsession beats Hermes 13 of 15 times and opencode 13 of 15 times with deepseek-v4.1-flash, and beats opencode 11 of 15 with hy4flash. Against Hermes, hy4flash is a tie (6 of 15, 95% CI of the score difference [-0.60, 0.53]). The aggregate comes from `aggregate.mjs` over three repeated runs.
+
+The console in `gui/` follows the same split. It reads the oficio catalog the way the CLI does and the kernel's laws straight from their doc comments in `crates/core`, so the screen can only show what the code actually enforces.

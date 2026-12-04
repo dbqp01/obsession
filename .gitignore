@@ -8,3 +8,19 @@ eval/results/
 packages/*/mcp/node_modules/
 oficios/*/mcp/node_modules/
 oficios/*/mcp/.venv/
+
+# local notes, research drafts and superseded runs stay out of the repo
+docs/archive/
+docs/ESTADO.md
+docs/design/
+docs/bench/
+docs/corridas/
+docs/research/*
+!docs/research/storm-2026-11.md
+docs/video.md
+bench/generalist/
+bench/hermes_cli_vs_obsession/results.json
+bench/hermes_cli_vs_obsession/results-3arm-*.json
+.claude/
+.hallmark/
+gui/.hallmark/

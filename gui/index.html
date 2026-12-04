@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Obsession console</title>
+<meta name="description" content="The Obsession harness console: run the kernel or an oficio and watch every source get weighed before it reaches the answer.">
+<link rel="preconnect" href="https://api.fontshare.com">
+<link href="https://api.fontshare.com/v2/css?f[]=boska@500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=Geist+Mono&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="console.css">
+</head>
+<body>
+<header class="bar">
+  <div class="container">
+    <a class="wordmark" href="/" aria-label="Obsession console, home">obsession</a>
+    <nav class="tabs" role="tablist" aria-label="Kernel and oficios" id="tabs"></nav>
+    <span class="bar-note">Add an oficio: a folder in <code>oficios/</code></span>
+  </div>
+</header>
+
+<main class="container screen">
+  <div>
+    <section class="intro">
+      <h1 id="title">Same clay, held to a method.</h1>
+      <p class="lead" id="lead">The model is the clay. Obsession is the conscience beside it: tools, a method and laws the model cannot talk its way past.</p>
+      <noscript><p class="lead">The console needs JavaScript to run tasks. The CLI does the same: <code>obsession oficio run investigar "…"</code>.</p></noscript>
+    </section>
+
+    <form class="composer" id="f">
+      <label for="q">Task</label>
+      <textarea id="q" name="q" rows="2" placeholder="What should it work on?"></textarea>
+      <div class="actions">
+        <button class="btn btn--primary" id="go">Run</button>
+        <button class="btn btn--ghost" id="replay" type="button">Replay the last run</button>
+        <span class="hint">Ctrl+Enter runs. Replay spends no tokens.</span>
+      </div>
+    </form>
+
+    <section class="section" aria-labelledby="sched-h">
+      <div class="section-head">
+        <h2 id="sched-h">The firing</h2>
+        <span class="status" id="status" role="status">Waiting for a task</span>
+      </div>
+      <ol class="schedule" id="stages"></ol>
+      <details class="raw">
+        <summary>Raw kernel events, one JSONL line each</summary>
+        <pre class="log" id="stream"></pre>
+      </details>
+    </section>
+
+    <section class="section" aria-labelledby="rep-h">
+      <div class="section-head"><h2 id="rep-h">What came out</h2></div>
+      <div id="report" aria-live="polite"></div>
+    </section>
+  </div>
+
+  <aside class="wall" aria-label="Workshop">
+    <section>
+      <h2>The workshop laws</h2>
+      <p class="sub">From the story, chapter VI. Each is a guard in the core, and the line says where it lives.</p>
+      <ol class="laws" id="laws"></ol>
+    </section>
+    <section id="spec-wrap">
+      <h2 id="spec-h">This oficio</h2>
+      <dl class="spec" id="spec"></dl>
+    </section>
+  </aside>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+const safeUrl = u => /^https?:\/\//i.test(u || '') ? esc(u) : '#';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// Model output is untrusted: escape first, then apply a small markdown subset.
+function md(src) {
+  const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  let html = '', list = false;
+  for (const line of String(src || '').split(/\r?\n/)) {
+    const h = line.match(/^(#{1,3})\s+(.*)/), li = line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)/);
+    if (!li && list) { html += '</ul>'; list = false; }
+    if (h) html += `<h${Math.min(h[1].length + 2, 4)}>${inline(h[2])}</h${Math.min(h[1].length + 2, 4)}>`;
+    else if (li) { if (!list) { html += '<ul>'; list = true; } html += `<li>${inline(li[1])}</li>`; }
+    else if (line.trim()) html += `<p>${inline(line)}</p>`;
+  }
+  return html + (list ? '</ul>' : '');
+}
+
+// The steps are the method from the story (chapter V), each named for what the code does at that point.
+const STAGES = {
+  oficio: [
+    ['contract', 'Mark the cut', 'The planner splits the task into pieces and the core hashes them, so the proof of done cannot move later.'],
+    ['experts', 'Hand out the stones', 'Each piece goes to the worker model with the whole brief and the oficio’s tools.'],
+    ['recheck', 'Weigh every stone', 'The core reopens each source and checks the quote is on the page. No model decides this.'],
+    ['integrate', 'Weigh the joints', 'The answer is written from the stones that held, and each claim names its stones.'],
+    ['verify', 'The plumb line', 'A model from another family judges the draft without seeing who asked. Gaps send it back.'],
+  ],
+  kernel: [
+    ['prompt', 'The clay', 'Any model, unchanged. The kernel never trains or tunes it.'],
+    ['loop', 'The loop', 'The model steps, and every tool call passes the guards before it runs.'],
+    ['tools', 'The forge', 'Built-in tools read, write and run. What they bring back enters fenced as data.'],
+    ['done', 'Done', 'A stop hook can refuse a finish that nobody checked.'],
+  ],
+};
+let state = {}, mode = 'kernel', current = 'kernel', catalog = [], lastReport = null;
+
+function setStatus(text, tone) { $('status').textContent = text; $('status').dataset.tone = tone || ''; }
+function drawStages() {
+  $('stages').innerHTML = STAGES[mode].map(([k, t, d], i) =>
+    `<li class="step" id="st-${k}" data-state="idle"><span class="num">${i + 1}</span><div><h3>${t}</h3><p>${d}</p></div>
+      <div class="reading"><output id="sv-${k}"></output><span class="heat"></span></div></li>`).join('');
+}
+function mark(k, s, v) {
+  const el = $('st-' + k); if (!el) return;
+  if (s) el.dataset.state = s;
+  if (v != null) $('sv-' + k).textContent = v;
+}
+function log(type, text, bad) {
+  const s = $('stream');
+  s.insertAdjacentHTML('beforeend', `<span class="${bad ? 'bad' : ''}">${esc(type)}  ${esc(text)}</span>\n`);
+  s.scrollTop = s.scrollHeight;
+}
+
+function onEvent(ev) {
+  const t = ev.type;
+  if (mode === 'oficio') {
+    if (t === 'contract_frozen') { mark('contract', 'done', `${ev.pieces} pieces, hashed`); state = { v: 0, f: 0, b: 0, p: 0 }; }
+    if (t === 'round_start') { mark('experts', 'active', `Round ${ev.round}, ${ev.pieces} pieces out`); mark('recheck', 'active'); }
+    if (t === 'piece_done') {
+      state.p++; state.v += ev.verified; state.f += ev.failed; state.b += ev.blocked;
+      mark('experts', null, `${state.p} pieces back`);
+      mark('recheck', null, `${state.v} kept, ${state.f} rejected, ${state.b} blocked`);
+    }
+    if (t === 'piece_error') log('piece_error', `${ev.piece}: ${ev.error}`, true);
+    if (t === 'integrar_done') { mark('experts', 'done'); mark('recheck', state.v ? 'done' : 'warn'); mark('integrate', 'done', `${ev.claims} claims`); mark('verify', 'active', 'Judging'); }
+    if (t === 'verifier_done') mark('verify', ev.ok ? 'done' : 'warn', ev.ok ? 'Passed' : `${ev.unsupported} claims unsupported`);
+    if (t === 'round_end' && ev.missing) mark('contract', null, `Round ${ev.round} reopened ${ev.missing} gaps`);
+    if (t === 'budget_spent') mark('verify', 'warn', 'Token cap reached: closes with the last draft');
+  } else {
+    if (t === 'step_start') { mark('prompt', 'done', 'Model answering'); mark('loop', 'active', `Step ${ev.step}`); }
+    if (t === 'tool_call') { state.tools = (state.tools || 0) + 1; mark('tools', 'active', `${state.tools} calls, last ${ev.tool}`); }
+    if (t === 'tool_error' || t === 'loop_guard') mark('tools', 'warn');
+    if (t === 'stop_blocked') mark('done', 'warn', 'A stop hook refused the finish');
+    if (t === 'done') { mark('loop', 'done'); mark('tools', 'done'); mark('done', 'done', `${ev.step} steps`); }
+  }
+  const { type, ...rest } = ev;
+  log(type, Object.entries(rest).filter(([k]) => k !== 'usage').map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : v}`).join('  '));
+}
+
+function emptyReport() {
+  $('report').innerHTML = mode === 'oficio'
+    ? `<div class="state" data-kind="empty"><p>No firing yet. Give it a task above, or replay the last run to watch one without spending tokens.</p></div>`
+    : `<div class="state" data-kind="empty"><p>No task yet. Give the kernel something direct, such as reading a file and explaining it.</p></div>`;
+}
+
+// The ledger is the run's signature: every source the experts brought, and what the core decided about it.
+const VERDICT = { verified: 'Kept', failed: 'Rejected', pending: 'Not weighed', blocked: 'Blocked' };
+function ledgerRows(items, limit) {
+  return items.slice(0, limit).map(i => {
+    const s = i.status?.state || 'pending';
+    return `<tr id="it-${esc(i.id)}" data-state="${esc(s)}">
+      <td><a href="${safeUrl(i.url)}" target="_blank" rel="noopener noreferrer">${esc(i.source || i.url)}</a><code>${esc(i.id)}</code></td>
+      <td>${esc(i.claim)}${i.quote ? `<q>${esc(i.quote)}</q>` : ''}</td>
+      <td class="verdict">${VERDICT[s] || esc(s)}${i.status?.reason ? `<span class="why">${esc(i.status.reason)}</span>` : ''}</td></tr>`;
+  }).join('');
+}
+function showLedger(which, all) {
+  const r = lastReport, list = { kept: r.verified, rejected: r.unverified, blocked: r.blocked }[which] || [];
+  document.querySelectorAll('.filter .tab').forEach(b => b.setAttribute('aria-selected', b.dataset.f === which));
+  const limit = all ? list.length : 12;
+  $('ledger-body').innerHTML = list.length ? ledgerRows(list, limit)
+    : `<tr><td colspan="3">${which === 'blocked' ? 'Nothing was blocked.' : 'Nothing here.'}</td></tr>`;
+  $('ledger-more').hidden = list.length <= limit;
+  $('ledger-more').textContent = `Show all ${list.length}`;
+}
+
+function showReport(r) {
+  lastReport = r;
+  const d = r.draft || {}, v = r.verdict || {};
+  const kept = new Set((r.verified || []).map(i => i.id));
+  const claims = (d.claims || []).map(c => `<li class="claim"><span class="grade">Evidence: ${esc(c.evidence_grade)}</span><p>${esc(c.text)}</p>
+    <div class="cites">${(c.cites || []).map(id => kept.has(id)
+      ? `<a class="cite" href="#it-${esc(id)}">${esc(id)}</a>` : `<span class="cite" data-missing title="Not kept by the core">${esc(id)}</span>`).join('')}</div></li>`).join('');
+  $('report').innerHTML = `
+    <div class="stats">
+      <div class="stat"><span class="figure num">${r.verified?.length || 0}</span><span>sources weighed and kept</span></div>
+      <div class="stat"><span class="figure num">${r.unverified?.length || 0}</span><span>rejected: the quote was not on the page</span></div>
+      <div class="stat"><span class="figure num">${r.blocked?.length || 0}</span><span>blocked, counted as neither</span></div>
+      <div class="stat"><span class="figure">${v.ok ? 'Pass' : 'Partial'}</span><span>the plumb line, after ${r.rounds ?? '?'} rounds</span></div>
+    </div>
+    <div class="answer">${md(d.answer) || '<p>No answer came back.</p>'}</div>
+    <div class="section"><div class="section-head"><h2>Claims and the stones they stand on</h2></div><ol class="claims">${claims || '<li class="claim">No claims.</li>'}</ol></div>
+    <div class="section"><div class="section-head"><h2>The ledger</h2><span class="status">Every source the experts brought back</span></div>
+      <div class="filter" role="tablist" aria-label="Filter the ledger">
+        <button class="tab" type="button" role="tab" data-f="kept">Kept <small>${r.verified?.length || 0}</small></button>
+        <button class="tab" type="button" role="tab" data-f="rejected">Rejected <small>${r.unverified?.length || 0}</small></button>
+        <button class="tab" type="button" role="tab" data-f="blocked">Blocked <small>${r.blocked?.length || 0}</small></button>
+      </div>
+      <table class="ledger"><thead><tr><th scope="col">Source</th><th scope="col">What it supports</th><th scope="col">Weighed</th></tr></thead><tbody id="ledger-body"></tbody></table>
+      <button class="btn btn--ghost ledger-more" id="ledger-more" type="button" hidden></button>
+    </div>`;
+  let which = r.unverified?.length ? 'rejected' : 'kept';
+  document.querySelectorAll('.filter .tab').forEach(b => (b.onclick = () => showLedger((which = b.dataset.f))));
+  $('ledger-more').onclick = () => showLedger(which, true);
+  showLedger(which);
+}
+
+function busy(on) {
+  $('go').disabled = $('replay').disabled = on;
+  $('go').setAttribute('aria-busy', on);
+}
+function reset() { state = {}; drawStages(); $('stream').textContent = ''; emptyReport(); }
+
+function select(id) {
+  current = id; mode = id === 'kernel' ? 'kernel' : 'oficio';
+  document.querySelectorAll('#tabs .tab').forEach(t => t.setAttribute('aria-selected', t.dataset.id === id));
+  const o = catalog.find(x => x.id === id);
+  if (mode === 'kernel') {
+    $('title').textContent = 'Same clay, held to a method.';
+    $('lead').textContent = 'The model is the clay. Obsession is the conscience beside it: tools, a method and laws the model cannot talk its way past.';
+    $('spec-h').textContent = 'The kernel';
+    $('spec').innerHTML = `<dt>Model</dt><dd>Whatever <code>OBSESSION_MAIN</code> names</dd><dt>Tools</dt><dd>Read, write, glob and shell, built in</dd>
+      <dt>Hooks</dt><dd>Claude Code format, from <code>.claude/settings.json</code></dd><dt>Irreversible</dt><dd>Asks before it acts</dd>`;
+  } else {
+    const r = o.roles || {};
+    $('title').textContent = `The ${o.id} oficio`;
+    $('lead').textContent = 'An oficio plugs one craft’s method into the kernel. Nothing reaches its answer until the core has weighed where it came from.';
+    $('spec-h').textContent = 'This oficio';
+    $('spec').innerHTML = [['Purpose', esc(o.description)], ['Worker', `<code>${esc(r.worker)}</code>`], ['Planner', `<code>${esc(r.planner)}</code>`],
+      ['Verifier', `<code>${esc(r.verifier)}</code>`], ['Tools', o.mcp.map(m => `<code>${esc(m)}</code> over MCP`).join(', ')],
+      ['Recheck', o.recheck.map(c => `${esc(c.attr)} must be ${esc(c.kind === 'contains' ? 'on the page' : c.kind)}`).join(', ')],
+      ['Rounds', `up to ${esc(o.max_rounds)}`], ['Version', esc(o.version)]]
+      .filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  }
+  $('replay').hidden = mode === 'kernel';
+  reset(); busy(false); setStatus('Waiting for a task');
+}
+
+$('f').onsubmit = e => {
+  e.preventDefault();
+  const q = $('q').value.trim();
+  if (!q) return $('q').focus();
+  reset(); busy(true); setStatus('Running live', 'live');
+  mark(mode === 'kernel' ? 'prompt' : 'contract', 'active', mode === 'kernel' ? 'Starting' : 'Planning');
+  $('report').innerHTML = `<div class="state" data-kind="loading"><p>Working. A full oficio run takes a few minutes, and each step above lights as it lands.</p></div>`;
+  const es = new EventSource(`/api/run?oficio=${encodeURIComponent(current)}&q=${encodeURIComponent(q)}`);
+  const end = (text, tone) => { es.close(); busy(false); setStatus(text, tone); };
+  es.addEventListener('step', m => onEvent(JSON.parse(m.data)));
+  es.addEventListener('log', m => log('stderr', JSON.parse(m.data)));
+  es.addEventListener('report', m => { showReport(JSON.parse(m.data)); end('Finished'); });
+  es.addEventListener('answer', m => { $('report').innerHTML = `<div class="answer">${md(JSON.parse(m.data).text)}</div>`; end('Finished'); });
+  es.addEventListener('fail', m => {
+    const f = JSON.parse(m.data);
+    log('fail', f.error, true); (f.tail || []).forEach(l => log('stderr', l, true));
+    $('report').innerHTML = `<div class="state" data-kind="error"><p>${esc(f.error)}</p><p>The raw events above show the last lines it printed. Check that the binary is built and the model endpoint is set.</p></div>`;
+    end('Failed', 'bad');
+  });
+  es.onerror = () => { if (es.readyState === EventSource.CLOSED) end('Disconnected', 'bad'); };
+};
+$('q').onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('f').requestSubmit(); };
+
+// Replay rebuilds the run's events from the saved report, so the firing plays back without a model call.
+$('replay').onclick = async () => {
+  const res = await fetch(`/api/replay?oficio=${encodeURIComponent(current)}`);
+  reset();
+  if (!res.ok) return setStatus('No saved run yet');
+  const r = await res.json();
+  busy(true); setStatus('Replaying a saved run', 'live');
+  if (r.encargo) $('q').value = r.encargo;
+  const items = [...(r.verified || []), ...(r.unverified || []), ...(r.blocked || [])];
+  const pieces = r.contract?.pieces || [];
+  const count = (p, s) => items.filter(i => i.piece_id === p && (i.status?.state || 'pending') === s).length;
+  const piece = async (id, round) => { await sleep(380); onEvent({ type: 'piece_done', round, piece: id, items: items.filter(i => i.piece_id === id).length, verified: count(id, 'verified'), failed: count(id, 'failed'), blocked: count(id, 'blocked') }); };
+  await sleep(300); onEvent({ type: 'contract_frozen', pieces: pieces.length, goal_real: r.contract?.goal_real });
+  await sleep(500); onEvent({ type: 'round_start', round: 1, pieces: pieces.length });
+  for (const p of pieces) await piece(p.id, 1);
+  // Gap pieces opened by the verifier in later rounds carry ids that are not in the frozen contract.
+  const later = [...new Set(items.map(i => i.piece_id))].filter(id => id && !pieces.some(p => p.id === id));
+  if (later.length) {
+    await sleep(400); onEvent({ type: 'round_end', round: 1, new_verified: 0, missing: later.length });
+    await sleep(300); onEvent({ type: 'round_start', round: 2, pieces: later.length });
+    for (const id of later) await piece(id, 2);
+  }
+  await sleep(500); onEvent({ type: 'integrar_done', round: r.rounds, claims: r.draft?.claims?.length || 0 });
+  await sleep(700); onEvent({ type: 'verifier_done', round: r.rounds, ok: !!r.verdict?.ok, unsupported: r.verdict?.unsupported?.length || 0 });
+  await sleep(300); showReport(r); busy(false); setStatus(`Replayed a saved run of ${r.rounds ?? '?'} rounds`);
+};
+
+(async () => {
+  try {
+    const { oficios, laws } = await (await fetch('/api/oficios')).json();
+    catalog = oficios;
+    $('tabs').innerHTML = `<button class="tab" type="button" role="tab" data-id="kernel">Kernel</button>`
+      + oficios.map(o => `<button class="tab" type="button" role="tab" data-id="${esc(o.id)}">${esc(o.id)} <small>oficio</small></button>`).join('');
+    $('laws').innerHTML = laws.map(l => `<li>${esc((l.text[0].toUpperCase() + l.text.slice(1)).replace(/\.$/, ''))}.<code>${esc(l.file)}:${l.line}</code></li>`).join('');
+    document.querySelectorAll('#tabs .tab').forEach(c => (c.onclick = () => select(c.dataset.id)));
+    select(oficios[0]?.id || 'kernel');
+  } catch {
+    $('laws').innerHTML = '<li>Start the console with <code>node gui/server.mjs</code> to read the laws from the core.</li>';
+    drawStages(); emptyReport();
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,12 +1,13 @@
 //! BYOK: the person's own OpenAI-compatible providers. `providers.json` holds only names and URLs;
 //! each key is a DPAPI-encrypted file under `keys/` that only the same Windows user can read.
-//! A model written `byok:<provider>/<model>` goes to that provider; any other model goes to magpie.
+//! A model written `byok:<provider>/<model>` goes to that provider; any other model goes to the local gateway,
+//! after `models.json` (same data dir, never versioned) maps its plain name to the gateway's own id.
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
 const PREFIX: &str = "byok:";
 
-/// Where a chat request goes: base URL, bearer key (none for magpie) and the model id it expects.
+/// Where a chat request goes: base URL, bearer key (none for the gateway) and the model id it expects.
 pub struct Route {
     pub url: String,
     pub key: Option<String>,
@@ -130,13 +131,21 @@ fn key(name: &str) -> Result<String, String> {
     }
 }
 
+/// Gateway id for a plain model name, from a `{"name": "gateway-id"}` file; unknown names pass through.
+pub fn alias(file: Option<&str>, model: &str) -> String {
+    file.and_then(|f| serde_json::from_str::<Value>(f).ok())
+        .and_then(|m| m[model].as_str().map(String::from))
+        .unwrap_or_else(|| model.into())
+}
+
 pub fn route(model: &str) -> Result<Route, String> {
     let Some((provider, m)) = parse_model(model) else {
         if model.starts_with(PREFIX) {
             return Err(format!("modelo no válido: «{model}» (usa byok:<proveedor>/<modelo>)"));
         }
-        let url = std::env::var("MAGPIE_URL").unwrap_or_else(|_| "http://127.0.0.1:3425/v1".into());
-        return Ok(Route { url, key: None, model: model.into() });
+        let url = std::env::var("OBSESSION_GATEWAY_URL").unwrap_or_else(|_| "http://127.0.0.1:3425/v1".into());
+        let aliases = data_dir().ok().and_then(|d| std::fs::read_to_string(d.join("models.json")).ok());
+        return Ok(Route { url, key: None, model: alias(aliases.as_deref(), model) });
     };
     let cfg = load()?;
     let base = cfg["providers"][provider]["base_url"]
@@ -201,11 +210,20 @@ mod tests {
     fn parses_byok_models() {
         assert_eq!(parse_model("byok:openrouter/deepseek/deepseek-chat"), Some(("openrouter", "deepseek/deepseek-chat")));
         assert_eq!(parse_model("byok:deepseek/deepseek-chat"), Some(("deepseek", "deepseek-chat")));
-        assert_eq!(parse_model("kiro/claude-haiku-5.5"), None, "magpie ids stay on magpie");
+        assert_eq!(parse_model("claude-haiku-5.5"), None, "plain names go to the gateway");
         assert_eq!(parse_model("byok:openai/"), None);
         assert_eq!(parse_model("byok:../x/m"), None);
         assert!(route("byok:sin-modelo").is_err());
-        assert!(route("zcode/GLM-5.3-Flash").unwrap().key.is_none());
+        assert!(route("glm-5.3-flash").unwrap().key.is_none());
+    }
+
+    #[test]
+    fn maps_plain_names_through_aliases() {
+        let file = r#"{"hy4flash": "vendor/hy4flash-free"}"#;
+        assert_eq!(alias(Some(file), "hy4flash"), "vendor/hy4flash-free");
+        assert_eq!(alias(Some(file), "deepseek-v4.1-flash"), "deepseek-v4.1-flash");
+        assert_eq!(alias(None, "hy4flash"), "hy4flash");
+        assert_eq!(alias(Some("not json"), "hy4flash"), "hy4flash");
     }
 
     #[test]

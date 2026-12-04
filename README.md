@@ -42,9 +42,19 @@ obsession key set <nombre>
 obsession key remove <nombre>
 ```
 
+## Consola
+
+`node gui/server.mjs` abre la consola del harness en `http://localhost:7777`. A la izquierda están el kernel, los oficios instalados y las leyes que el núcleo aplica en código, con su `archivo:línea`. Los oficios se descubren igual que en la CLI, leyendo cada `oficios/<id>/obsession-package.json`, así que basta añadir una carpeta para que aparezca. Al elegir el kernel se le da un encargo directo, y al elegir un oficio se ejecuta su pipeline (contrato, expertos, recomprobación, integración y verificación), que se anima en vivo con los eventos JSONL de la CLI y termina en un informe con cada cita enlazada a la evidencia reabierta. «Replay last run» vuelve a reproducir una corrida guardada sin llamar a ningún modelo; un clon nuevo trae `gui/sample-investigar.json`. La consola usa el binario más reciente de `target/` (compila antes con `cargo build --release`) o el que indique `OBSESSION_BIN`, y `node gui/server.mjs --check` ejecuta su autocomprobación.
+
+El oficio investigar busca con SearXNG en `http://127.0.0.1:8888` (o `SEARXNG_URL`). Sin él, cada pieza vuelve vacía y el informe declara el bloqueo en vez de inventar:
+
+```bash
+docker run -d --name searxng -p 8888:8080 -v "$PWD/oficios/investigar/searxng:/etc/searxng" searxng/searxng
+```
+
 ## Proveedores y claves (BYOK / DPAPI)
 
-Por defecto los modelos se enrutan por el endpoint configurado en `MAGPIE_URL` (o `OBSESSION_MAIN` para el modelo principal de `obsession run`). También puedes registrar cualquier proveedor compatible con OpenAI:
+Por defecto los modelos van a un gateway local compatible con OpenAI en `OBSESSION_GATEWAY_URL` (`http://127.0.0.1:3425/v1` si no se define), y `OBSESSION_MAIN` elige el modelo de `obsession run`. El repo nombra los modelos por su nombre simple (`hy4flash`, `claude-haiku-5.5`); si tu gateway usa otros ids, tradúcelos en `models.json` dentro del directorio de datos, por ejemplo `{"hy4flash": "<id-en-tu-gateway>"}`. También puedes registrar cualquier proveedor compatible con OpenAI:
 
 ```bash
 obsession provider add openrouter https://openrouter.ai/api/v1
