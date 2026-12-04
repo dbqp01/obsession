@@ -1,81 +1,60 @@
 # Obsession
 
-Harness kernel neutral en Rust (compatible con hooks de Claude Code) para ejecutar encargos directos y **oficios** verificables con MCP, memoria por persona y benchmarks reproducibles.
+**A harness for AI that will not look away.**
 
-## Arquitectura
+![A bust of clay, built from everything people ever wrote, beside a house of sticks](docs/clay.jpg)
 
-| Ruta | Qué contiene |
-|---|---|
-| `crates/core` | Núcleo compartido (`obsession-core`): loop del kernel, orquestador de oficios con checkpoints y re-verificación determinista, guardas internas y hooks de Claude Code, cliente MCP por stdio, diario de notas (`notes.jsonl`), benchmark y gestión de proveedores BYOK. |
-| `crates/cli` | Binario CLI `obsession`. |
-| `oficios/investigar` | Oficio de investigación: manifiesto, prompts, casos de benchmark y su servidor MCP en Node (`oficios/investigar/mcp`, Node >= 24) que expone `search` y `open`. |
+A model knows the name of everything, and has touched nothing. Obsession is not a model: it is what runs beside one — the conscience, the tools and the method that turn any model into a master of a trade. Point it at real work and it freezes the contract before the work, cuts the task into pieces, hands each piece to an expert with the whole brief, reopens every source it cites and checks the quote on the page in code, then lets a verifier from another model family judge the result without knowing who asked.
 
-## Uso de la CLI
+Obsession is a mixture of experts at the level of work: inside an MoE model a router sends each token to the experts that fit; here the kernel is the router, and the experts are oficios with real tools.
 
-Compila y ejecuta desde la raíz del workspace (`cargo run -p obsession -- ...` o el binario `obsession`):
+## What runs beside the model
 
-```bash
-# Encargo directo con el kernel y sus herramientas integradas
-obsession run [--model <id>] [--max-steps <n>] "<encargo>"
+**The kernel** ([`crates/core`](crates/core)) never learns a domain. It freezes and hashes the contract, writes a JSONL event log you can replay, enforces a token budget that closes the run with the last draft instead of drifting silently, and refuses to ship what was not checked — the write guard is code, not a prompt.
 
-# Oficios (cargados desde oficios/)
-obsession oficio list
-obsession oficio run <id> "<encargo>" [--person <p>] [--checkpoint-dir <dir>]
-obsession oficio resume <id> <checkpoint.json> [--person <p>]
+**Oficios** do the work. [`oficios/investigar`](oficios/investigar) is the first: an MCP server in Node (Node >= 24) exposing `search` and `open`, prompts that demand the difference between what was checked and what was assumed, and a pipeline where the core reopens each cited source and verifies the quote is on the page. Sources whose quote is not found are rejected and never reach the answer.
 
-# Memoria / notas por persona (guardadas en notes.jsonl)
-obsession notas list [--person <p>]
-obsession notas add --person <p> --scope <s|global> --said-by <persona|agente> "<texto>"
-obsession notas invalidate <note_id> [--by <motivo>]
+**The verifier** is a model from another family, blind to who asked. It judges the draft against the contract; gaps send it back.
 
-# Benchmarks de oficios
-obsession bench --oficio <id> [--runs <n>] [--set search|held_out]
-obsession bench compare <a.json> <b.json>
+**The console** ([`gui/`](gui)) shows the laws the kernel enforces straight from their doc comments, with `file:line`, and animates a run from the CLI's own JSONL events.
 
-# Estado de guardas internas y hooks externos (.claude/settings*.json, .obsession/hooks.json)
-obsession hooks
+![The Obsession console replaying a saved run](docs/console.png)
 
-# Proveedores y claves (BYOK)
-obsession provider add <nombre> <url>
-obsession provider list
-obsession key set <nombre>
-obsession key remove <nombre>
-```
+## The bench
 
-## Consola
+Same cheap model, with and without the harness: 15 paired tasks each, blind judge, three repetitions. Results live in [`bench/hermes_cli_vs_obsession`](bench/hermes_cli_vs_obsession).
 
-`node gui/server.mjs` abre la consola del harness en `http://localhost:7777`. A la izquierda están el kernel, los oficios instalados y las leyes que el núcleo aplica en código, con su `archivo:línea`. Los oficios se descubren igual que en la CLI, leyendo cada `oficios/<id>/obsession-package.json`, así que basta añadir una carpeta para que aparezca. Al elegir el kernel se le da un encargo directo, y al elegir un oficio se ejecuta su pipeline (contrato, expertos, recomprobación, integración y verificación), que se anima en vivo con los eventos JSONL de la CLI y termina en un informe con cada cita enlazada a la evidencia reabierta. «Replay last run» vuelve a reproducir una corrida guardada sin llamar a ningún modelo; un clon nuevo trae `gui/sample-investigar.json`. La consola usa el binario más reciente de `target/` (compila antes con `cargo build --release`) o el que indique `OBSESSION_BIN`, y `node gui/server.mjs --check` ejecuta su autocomprobación.
+| model | against Hermes | against opencode |
+|---|---|---|
+| deepseek-v4.1-flash | **13 / 15** | **13 / 15** |
+| hy4flash | 6 / 15 — a score tie (95% CI of the score gap [−0.60, 0.53] crosses zero) | 11 / 15 |
 
-El oficio investigar busca con SearXNG en `http://127.0.0.1:8888` (o `SEARXNG_URL`). Sin él, cada pieza vuelve vacía y el informe declara el bloqueo en vez de inventar:
+The harness is the difference, not the model. We show the tie too.
+
+## Run it
 
 ```bash
-docker run -d --name searxng -p 8888:8080 -v "$PWD/oficios/investigar/searxng:/etc/searxng" searxng/searxng
+cargo build --release
+
+# CLI
+cargo run -p obsession -- oficio list
+cargo run -p obsession -- oficio run investigar "Is Tokio faster than async-std for HTTP servers?"
+cargo run -p obsession -- bench --oficio investigar
+
+# Console — replays a saved run without spending a token
+node gui/server.mjs   # http://localhost:7777
 ```
 
-## Proveedores y claves (BYOK / DPAPI)
+Research runs use SearXNG at `http://127.0.0.1:8888` (or `SEARXNG_URL`). Without it, a run reports the block instead of inventing. Bring your own model keys with `obsession provider add` and `obsession key set`.
 
-Por defecto los modelos van a un gateway local compatible con OpenAI en `OBSESSION_GATEWAY_URL` (`http://127.0.0.1:3425/v1` si no se define), y `OBSESSION_MAIN` elige el modelo de `obsession run`. El repo nombra los modelos por su nombre simple (`hy4flash`, `claude-haiku-5.5`); si tu gateway usa otros ids, tradúcelos en `models.json` dentro del directorio de datos, por ejemplo `{"hy4flash": "<id-en-tu-gateway>"}`. También puedes registrar cualquier proveedor compatible con OpenAI:
+## Written first, in Kiro
 
-```bash
-obsession provider add openrouter https://openrouter.ai/api/v1
-obsession key set openrouter   # lee la clave desde stdin, nunca por argumentos
-obsession provider list        # muestra nombre, URL y si tiene clave
-obsession key remove openrouter
-```
+The philosophy, vision and roadmap were written before any code, and Kiro turned them into two specs — [`.kiro/specs/harness`](.kiro/specs/harness) and [`.kiro/specs/oficio-investigar`](.kiro/specs/oficio-investigar), each requirements → design → tasks, with the tasks checked off as the code landed (commit `95f64c0`). Steering files carry the story's rules into the specs, and `.kiro/settings/mcp.json` wires context7 in for current library docs. [`docs/kiro.md`](docs/kiro.md) is the write-up.
 
-- Para usar un proveedor registrado, prefija el modelo con `byok:<proveedor>/<modelo>` (por ejemplo `byok:openrouter/deepseek/deepseek-chat`).
-- Los datos locales viven en `%LOCALAPPDATA%\Obsession` en Windows (`~/.local/share/Obsession` en otros sistemas), o en la ruta indicada por `OBSESSION_DATA_DIR`:
-  - `providers.json`: proveedores sin secretos (se exige `https`, salvo `localhost`).
-  - `keys/<proveedor>.key`: en Windows, cada clave se cifra con **DPAPI** vinculada al usuario actual. Fuera de Windows, define `OBSESSION_KEY_<PROVEEDOR>` en el entorno.
-  - `notes.jsonl`: diario de notas por persona.
+## Read the story
 
-## Pruebas
+The philosophy and the relato are the source of the design: [`docs/filosofia.md`](docs/filosofia.md), [`docs/relato.md`](docs/relato.md), [`docs/vision.md`](docs/vision.md), [`docs/roadmap.md`](docs/roadmap.md) (in Spanish), and the research that shaped the kernel in [`docs/research/`](docs/research).
 
-```bash
-# Tests de Rust (core + cli)
-cargo test
+## License
 
-# Tests del servidor MCP del oficio investigar (requiere Node >= 24)
-npm --prefix oficios/investigar/mcp install
-npm --prefix oficios/investigar/mcp test
-```
+MIT — see [LICENSE](LICENSE).
